@@ -1,0 +1,8 @@
+# Laufzeit-Artefakte gehören nie ins Repo
+*.zip
+*.log
+__pycache__/
+*.pyc
+
+# Status-/Dashboard-Dateien werden im Home- bzw. Sync-Ordner erzeugt
+hermes-backup-dashboard.html

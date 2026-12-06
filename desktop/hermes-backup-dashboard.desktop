@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Hermes Backup Dashboard
+GenericName=Backup & Restore
+Comment=Hourly Hermes + TencentDB backups with one-click restore
+Exec=/home/luzcile/.local/bin/hermes-backup-dashboard
+Icon=drive-multidisk
+Terminal=false
+Categories=Utility;Archiving;
+Keywords=backup;hermes;restore;tencentdb;
+StartupNotify=true

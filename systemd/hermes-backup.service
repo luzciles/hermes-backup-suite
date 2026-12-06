@@ -1,0 +1,8 @@
+[Unit]
+Description=Hermes Hourly Backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/luzcile/hermes-auto-backup.sh
+User=luzcile

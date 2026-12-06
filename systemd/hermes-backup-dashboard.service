@@ -1,0 +1,7 @@
+[Unit]
+Description=Hermes Backup Dashboard Update
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/luzcile/hermes-backup-dashboard.py
+User=luzcile
