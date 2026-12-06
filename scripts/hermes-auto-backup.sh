@@ -130,7 +130,9 @@ log "Starting backup: hermes-backup-${TIMESTAMP}.zip"
 mkdir -p "$BACKUP_DIR"
 TEMP_BACKUP="${BACKUP_DIR}/hermes-backup-temp.zip"
 rm -f "$TEMP_BACKUP"
-if ! hermes backup -o "$TEMP_BACKUP" >> "$LOG_FILE" 2>&1; then
+# --keep explizit: der CLI-Default ist 3 (hermes_cli/subcommands/backup.py) und
+# würde sonst nach jedem Lauf auf 3 ZIPs kürzen — MAX_BACKUPS (14) gilt so wirklich.
+if ! hermes backup --keep "$MAX_BACKUPS" -o "$TEMP_BACKUP" >> "$LOG_FILE" 2>&1; then
     update_status "error" "hermes backup command failed"
     log "ERROR: hermes backup command failed"
     exit 1
