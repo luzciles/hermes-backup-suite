@@ -1,5 +1,7 @@
 #!/bin/bash
 # Hermes Automated Hourly Backup with Rotation, Status, and Notifications
+# v3 (07.12.2026): zusätzlich WebUI-Backup — hermes-webui-DD.MM.YYYY_HH:MM.zip
+#   (~/hermes-webui ohne .git/tests/docs; eigene Rotation, gleiches MAX_BACKUPS)
 # v2 (06.12.2026):
 #   - Backups-Liste in der Status-JSON wird IMMER aus dem tatsächlichen
 #     Inhalt des Nextcloud-Ordners neu aufgebaut (keine veralteten Einträge;
@@ -163,6 +165,27 @@ fi
 SIZE=$(du -sh "$BACKUP_FILE" | cut -f1)
 log "Backup created: $(basename "$BACKUP_FILE") ($SIZE)"
 
+# --- WebUI-Backup (~/hermes-webui): Quellcode + Konfiguration, ohne .git/tests/docs ---
+# git-clone allein reicht nicht: das Arbeitsverzeichnis hat lokale, nicht
+# gepushte Änderungen. settings.json/Sessions liegen unter ~/.hermes/webui
+# und stecken bereits im Haupt-ZIP. Fehler hier lassen das Haupt-Backup intakt.
+WEBUI_ZIP="${BACKUP_DIR}/hermes-webui-${TIMESTAMP}.zip"
+WEBUI_TEMP="${BACKUP_DIR}/hermes-webui-temp.zip"
+rm -f "$WEBUI_TEMP"
+if (cd "$HOME" && zip -r -q "$WEBUI_TEMP" hermes-webui \
+    -x 'hermes-webui/.git/*' 'hermes-webui/tests/*' 'hermes-webui/docs/*' 'hermes-webui/~*'); then
+    mv "$WEBUI_TEMP" "$WEBUI_ZIP"
+    if unzip -l "$WEBUI_ZIP" > /dev/null 2>&1; then
+        log "WebUI-Backup erstellt: $(basename "$WEBUI_ZIP") ($(du -sh "$WEBUI_ZIP" | cut -f1))"
+    else
+        rm -f "$WEBUI_ZIP"
+        log "WARNUNG: WebUI-Zip beschädigt, verworfen (Haupt-Backup intakt)"
+    fi
+else
+    rm -f "$WEBUI_TEMP"
+    log "WARNUNG: WebUI-Backup fehlgeschlagen (Haupt-Backup intakt)"
+fi
+
 # Rotate: keep only newest MAX_BACKUPS versions (echter Platteninhalt, pfadsicher)
 BACKUP_COUNT=$(count_backups)
 if [ "$BACKUP_COUNT" -gt "$MAX_BACKUPS" ]; then
@@ -174,6 +197,20 @@ if [ "$BACKUP_COUNT" -gt "$MAX_BACKUPS" ]; then
         rm -f "$old_backup"
         log "Deleted: $(basename "$old_backup")"
     done <<< "$OLDEST"
+fi
+
+# WebUI-Rotation: ebenfalls max. MAX_BACKUPS Versionen (eigenes Prefix — der
+# CLI-Pruner von 'hermes backup' berührt hermes-webui-*.zip nicht)
+WEBUI_COUNT=$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'hermes-webui-*.zip' 2>/dev/null | wc -l)
+if [ "$WEBUI_COUNT" -gt "$MAX_BACKUPS" ]; then
+    DELETE_COUNT=$((WEBUI_COUNT - MAX_BACKUPS))
+    log "Rotating: deleting $DELETE_COUNT oldest WebUI-Backups"
+    OLDEST_WEBUI=$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'hermes-webui-*.zip' -printf '%T@ %p\n' 2>/dev/null | sort -n | head -n "$DELETE_COUNT" | cut -d' ' -f2- || true)
+    while IFS= read -r old_webui; do
+        [ -n "$old_webui" ] || continue
+        rm -f "$old_webui"
+        log "Deleted (WebUI): $(basename "$old_webui")"
+    done <<< "$OLDEST_WEBUI"
 fi
 
 update_status "success" "$SIZE"

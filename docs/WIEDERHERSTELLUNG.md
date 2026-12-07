@@ -141,18 +141,47 @@ systemctl --user start hermes-backup-dashboard.timer
 
 ---
 
-## Schritt 5: WebUI wiederherstellen (optional)
+## Schritt 5: WebUI wiederherstellen
+
+Seit 07.12.2026 (Skript v3) wird das WebUI auch als separates ZIP gesichert:
+`hermes-webui-DD.MM.YYYY_HH:MM.zip` (ca. 11 MB, max. 14 Versionen) — Quellcode +
+Konfiguration, **ohne** `.git`/`tests`/`docs`. Enthalten sind u. a. `server.py`,
+`api/`, `static/`, `requirements.txt`, `.env` und die lokalen Watchdog-Skripte.
+
+### Variante A: Restore aus dem WebUI-ZIP (Standard)
 
 ```bash
-# Kopiere WebUI-Code vom alten PC oder klonen
-cp -r /backup/hermes-webui ~/hermes-webui/
+cd ~
+unzip -o "/home/luzcile/Nextcloud Luzcile/hermes/hermes-webui-<NEUESTES>.zip" -d ~
+# → ~/hermes-webui wird vollständig wiederhergestellt
+cd ~/hermes-webui && ~/.hermes/hermes-agent/venv/bin/python3 -m pip install -r requirements.txt
+```
 
-# Dependencies installieren (falls nötig)
-cd ~/hermes-webui/
-npm install
+Wichtig:
+- `~/.hermes/webui/settings.json` (Login-Hash, Einstellungen) und Sessions liegen im
+  **Haupt-Backup** und werden per `hermes import` (Schritt 2) wiederhergestellt.
+- `.env` enthält lokale Pfade (HOST/PORT/STATE_DIR/HERMES_HOME …) — nach einer
+  Neuinstallation prüfen, ob sie zum neuen System passen.
+- Dependencies **nie** aus einem alten Backup zurückspielen — frisch via pip installieren.
 
-# Starte WebUI Service (wenn konfiguriert)
+### Variante B: Neuinstallation per git clone (Fallback, wenn das ZIP fehlt)
+
+```bash
+git clone https://github.com/nesquena/hermes-webui.git ~/hermes-webui
+cd ~/hermes-webui && ~/.hermes/hermes-agent/venv/bin/python3 -m pip install -r requirements.txt
+```
+
+⚠️ Nachteil: Lokal vorhandene, nicht auf GitHub liegende Dateien fehlen dann —
+insbesondere `.env` und `scripts/webui-watchdog.py`/`.sh`. Deshalb ist Variante A
+der Standardweg; das WebUI-ZIP ist die erste Verteidigungslinie, der Clone die zweite.
+
+### Dienst starten
+
+```bash
 systemctl --user restart hermes-webui
+# Falls die Unit auf dem neuen System fehlt: ~/.config/systemd/user/hermes-webui.service
+# neu anlegen (ExecStart = venv-python3 server.py, Environment=HERMES_WEBUI_HOST=0.0.0.0,
+# WorkingDirectory=~/hermes-webui)
 ```
 
 ---
@@ -227,4 +256,4 @@ cat ~/.hermes/logs/memory_tencentdb/gateway.stderr.log
 - Stündliche Vollbackups
 - Maximal 14 Versionen werden aufbewahrt (ca. 2 Tage)
 - Älteste Backups werden automatisch gelöscht
-- Dateinamen: `hermes-backup-DD.MM.YYYY_HH:MM.zip`
+- Dateinamen: `hermes-backup-DD.MM.YYYY_HH:MM.zip` (Haupt-Backup) sowie seit 07.12.2026 `hermes-webui-DD.MM.YYYY_HH:MM.zip` (WebUI-Quellcode + Konfiguration, ca. 11 MB) — beide Typen werden separat gezählt und rotiert, jeweils max. 14 Versionen
