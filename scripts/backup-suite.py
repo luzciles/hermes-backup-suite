@@ -730,6 +730,25 @@ def run_restore_all(dry_run=False):
 
 # ---------- Wiederherstellung: Programme ----------
 
+def restore_tencentdb(zip_path, dry_run=False):
+    """TencentDB komplett: Daten aus dem Hermes-Backup, Gateway-Config &
+    Code-Patches aus dem neuesten System-Backup — alles in einem Job."""
+    job_note("TencentDB komplett: Daten aus Hermes-Backup")
+    if not restore_zip_files(zip_path, ["tencentdb/"], dry_run):
+        return False
+    try:
+        sys_zips = sorted(f for f in os.listdir(BACKUP_DIR)
+                          if f.startswith("hermes-system-") and f.endswith(".zip"))
+    except OSError:
+        sys_zips = []
+    if not sys_zips:
+        job_note("Kein System-Backup gefunden — Gateway & Patches übersprungen")
+        return True
+    job_note(f"TencentDB komplett: Gateway & Patches aus {sys_zips[-1]}")
+    return restore_zip_files(os.path.join(BACKUP_DIR, sys_zips[-1]),
+                             ["tdai-gateway.yaml", "memorycore-local/"], dry_run)
+
+
 def install_package(kind, name, dry_run=False):
     """Einzelnes Programm nachinstallieren (aus der Liste im System-Backup)."""
     if kind == "flatpak":
@@ -1009,6 +1028,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._start_job("Restore (Auswahl)", t["name"],
                             lambda d: restore_sync_subdirs(t, subdirs, d), dry_run)
+        elif route == "/api/restore-tencentdb":
+            name = str(payload.get("file", ""))
+            if not ZIP_RES["hermes"].match(name) or not os.path.isfile(os.path.join(BACKUP_DIR, name)):
+                self._json(400, {"error": "Ungültiges Hermes-Backup"})
+                return
+            self._start_job("TencentDB komplett wiederherstellen", name,
+                            lambda d: restore_tencentdb(os.path.join(BACKUP_DIR, name), d), dry_run)
         elif route == "/api/install-package":
             kind = str(payload.get("kind", ""))
             name = str(payload.get("name", ""))
@@ -1575,7 +1601,10 @@ function renderCatalog(view, j, file) {{
     const row = it => catalogRow('🧠', it.name, it.desc,
       'restoreTreePath(\\'zip\\', \\'' + it.file + '\\', \\'' + it.path + '\\')', 2,
       {{ value: it.path, onchange: 'toggleSel(this)' }});
-    return groupHeader('🗄️', 'TencentDB-Daten', j.data.length + ' Bereiche', 1,
+    return catalogRow('🧠', 'TencentDB komplett (alles)',
+      'Daten + Gateway + Code-Patches in einem Schritt — wie ein Voll-Backup',
+      'startJob(\\'/api/restore-tencentdb\\', {{file: \\'' + file + '\\', dry_run: dryRun()}})', 1, null) +
+      groupHeader('🗄️', 'TencentDB-Daten', j.data.length + ' Bereiche', 1,
         j.data.map(row).join(''), null) +
       groupHeader('🔧', 'Gateway & Code-Patches', j.gateway.length + ' Teile', 1,
         j.gateway.map(row).join(''), null);
