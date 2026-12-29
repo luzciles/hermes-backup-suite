@@ -10,12 +10,36 @@ als Hinweis markiert.
 
 import json
 import os
+import subprocess
 from datetime import datetime
 
 STATUS_FILE = os.path.expanduser("~/.hermes-backup-status.json")
+SYNC_STATUS_FILE = os.path.expanduser("~/.werkbank-sync-status.json")
 BACKUP_DIR = os.path.expanduser("~/Nextcloud Luzcile/hermes")
+WERKBANK_DIR = os.path.expanduser("~/Nextcloud Luzcile/Werkbank")
+AMETHYST_DIR = os.path.expanduser("~/Nextcloud Luzcile/amethyst")
 OUTPUT_FILE = os.path.join(BACKUP_DIR, "hermes-backup-dashboard.html")
 MAX_BACKUPS = 14
+
+
+def load_sync_status():
+    try:
+        with open(SYNC_STATUS_FILE, 'r') as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def disk_size(path):
+    """Groesse eines Verzeichnisses (du -sh), sonst '—'."""
+    try:
+        r = subprocess.run(["du", "-sh", path], capture_output=True, text=True,
+                           timeout=30)
+        if r.returncode == 0:
+            return r.stdout.split()[0]
+    except Exception:
+        pass
+    return "—"
 
 
 def load_status():
@@ -72,7 +96,8 @@ def format_timestamp(ts):
         return str(ts)
 
 
-def generate_html(status, backups, n_stale):
+def generate_html(status, backups, n_stale, sync_status=None, werkbank_size="—", amethyst_size="—"):
+    sync_status = sync_status or {}
     status_color = {
         "idle": "#6b7280",
         "running": "#3b82f6",
@@ -205,6 +230,18 @@ def generate_html(status, backups, n_stale):
             {backups_html}{stale_html}
         </div>
 
+        <div class="backups-card" style="margin-top: 1.5rem;">
+            <div class="backups-title">Nextcloud-Sync (Werkbank + Amethyst, täglich 02:00)</div>
+            <div class="status-detail">
+                Status: {sync_status.get('status', '—')} ·
+                Letzter Sync: {format_timestamp(sync_status.get('last_run'))} ·
+                Letzter Erfolg: {format_timestamp(sync_status.get('last_success'))}
+                {(' · Letzter Fehler: ' + (sync_status.get('last_error') or '—')) if sync_status.get('last_error') else ''}<br>
+                Werkbank-Kopie: {werkbank_size} ({'vorhanden' if os.path.isdir(WERKBANK_DIR) else 'fehlt'}) ·
+                Amethyst-Kopie: {amethyst_size} ({'vorhanden' if os.path.isdir(AMETHYST_DIR) else 'fehlt'})
+            </div>
+        </div>
+
         <div class="updated">Aktualisiert: {datetime.now().strftime('%d.%m.%Y %H:%M:%S')}</div>
     </div>
 </body>
@@ -215,7 +252,10 @@ status = load_status()
 backups = scan_backups()
 disk_files = {b["file"] for b in backups}
 n_stale = len(stale_entries(status, disk_files))
-html = generate_html(status, backups, n_stale)
+sync_status = load_sync_status()
+html = generate_html(status, backups, n_stale, sync_status,
+                     disk_size(WERKBANK_DIR) if os.path.isdir(WERKBANK_DIR) else "—",
+                     disk_size(AMETHYST_DIR) if os.path.isdir(AMETHYST_DIR) else "—")
 
 os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
 with open(OUTPUT_FILE, 'w') as f:

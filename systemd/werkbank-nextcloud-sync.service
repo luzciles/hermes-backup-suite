@@ -1,0 +1,10 @@
+[Unit]
+Description=Werkbank + Amethyst nach Nextcloud synchronisieren
+After=default.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/luzcile/werkbank-nextcloud-sync.sh
+
+[Install]
+WantedBy=default.target

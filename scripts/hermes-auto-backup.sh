@@ -1,5 +1,9 @@
 #!/bin/bash
 # Hermes Automated Hourly Backup with Rotation, Status, and Notifications
+# v4 (29.12.2026): zusätzlich System-Backup — hermes-system-DD.MM.YYYY_HH:MM.zip
+#   (systemd-Units, dieses Skript, Live-tdai-gateway.yaml, lokale
+#   MemoryCore-Patches, Desktop-Entries; eigene Rotation, gleiches MAX_BACKUPS)
+#   Schließt die Lücken, die 'hermes backup' (nur ~/.hermes) nicht abdeckt.
 # v3 (07.12.2026): zusätzlich WebUI-Backup — hermes-webui-DD.MM.YYYY_HH:MM.zip
 #   (~/hermes-webui ohne .git/tests/docs; eigene Rotation, gleiches MAX_BACKUPS)
 # v2 (06.12.2026):
@@ -190,6 +194,61 @@ else
     log "WARNUNG: WebUI-Backup fehlgeschlagen (Haupt-Backup intakt)"
 fi
 
+# --- System-Backup (Lücken-Schluss für 1:1-Wiederherstellung) ---
+# Enthält alles, was 'hermes backup' (nur ~/.hermes) NICHT abdeckt:
+# ALLE systemd-User-Units, Home-Skripte, eigene ~/.local/bin-Skripte,
+# relevante Configs, Live-tdai-gateway.yaml, die lokalen (uncommitted!)
+# MemoryCore-Patches und Desktop-Entries. Fehler hier lassen das Haupt-
+# Backup intakt.
+SYSTEM_ZIP="${BACKUP_DIR}/hermes-system-${TIMESTAMP}.zip"
+SYSTEM_TEMP="${BACKUP_DIR}/hermes-system-temp.zip"
+rm -f "$SYSTEM_TEMP"
+STAGE_DIR="$HOME/.hermes-system-stage"
+find "$STAGE_DIR" -mindepth 1 -delete 2>/dev/null || true
+mkdir -p "$STAGE_DIR/systemd-user" "$STAGE_DIR/scripts" "$STAGE_DIR/local-bin" \
+         "$STAGE_DIR/configs" "$STAGE_DIR/applications" "$STAGE_DIR/memorycore-local"
+cp "$HOME"/.config/systemd/user/*.service "$STAGE_DIR/systemd-user/" 2>/dev/null || true
+cp "$HOME"/.config/systemd/user/*.timer "$STAGE_DIR/systemd-user/" 2>/dev/null || true
+cp "$HOME/hermes-auto-backup.sh" "$HOME/kicoding-nextcloud-sync.sh" \
+   "$HOME/werkbank-nextcloud-sync.sh" \
+   "$HOME/hermes-backup-dashboard.py" "$HOME/hermes-backup-launcher.sh" \
+   "$HOME/hermes-backup-web.py" "$HOME/ai-security-scan.py" \
+   "$HOME/ai-daily-scan.sh" "$STAGE_DIR/scripts/" 2>/dev/null || true
+cp "$HOME/.local/bin/camofox_search" "$HOME/.local/bin/corespread-ui-launch" \
+   "$HOME/.local/bin/ktquant-m470-start" "$HOME/.local/bin/ktquant-m470-stop" \
+   "$HOME/.local/bin/ktquant-switch" "$HOME/.local/bin/ktquant-update" \
+   "$STAGE_DIR/local-bin/" 2>/dev/null || true
+mkdir -p "$STAGE_DIR/configs/lsfg-vk" "$STAGE_DIR/configs/liquidframes"
+cp "$HOME/.config/lsfg-vk/conf.toml" "$STAGE_DIR/configs/lsfg-vk/" 2>/dev/null || true
+cp "$HOME/.config/liquidframes/config.toml" "$STAGE_DIR/configs/liquidframes/" 2>/dev/null || true
+for pat in unsloth* ktquant* corespread* hermes-backup* strata* liquidframes*; do
+    cp "$HOME"/.local/share/applications/$pat "$STAGE_DIR/applications/" 2>/dev/null || true
+done
+MEMORYCORE_DIR="$HOME/Werkbank/tencentdb-agent-memory/repo/MemoryCore"
+if [ -f "$MEMORYCORE_DIR/tdai-gateway.yaml" ]; then
+    cp "$MEMORYCORE_DIR/tdai-gateway.yaml" "$STAGE_DIR/tdai-gateway.yaml"
+fi
+for f in src/adapters/standalone/llm-runner.ts src/config.ts src/core/store/sqlite.ts \
+         src/core/tdai-core.ts src/core/tools/conversation-search.ts \
+         src/core/tools/conversation-search.test.ts; do
+    if [ -f "$MEMORYCORE_DIR/$f" ]; then
+        mkdir -p "$STAGE_DIR/memorycore-local/$(dirname "$f")"
+        cp "$MEMORYCORE_DIR/$f" "$STAGE_DIR/memorycore-local/$f"
+    fi
+done
+if (cd "$STAGE_DIR" && zip -r -q "$SYSTEM_TEMP" .); then
+    mv "$SYSTEM_TEMP" "$SYSTEM_ZIP"
+    if unzip -l "$SYSTEM_ZIP" > /dev/null 2>&1; then
+        log "System-Backup erstellt: $(basename "$SYSTEM_ZIP") ($(du -sh "$SYSTEM_ZIP" | cut -f1))"
+    else
+        rm -f "$SYSTEM_ZIP"
+        log "WARNUNG: System-Zip beschädigt, verworfen (Haupt-Backup intakt)"
+    fi
+else
+    rm -f "$SYSTEM_TEMP"
+    log "WARNUNG: System-Backup fehlgeschlagen (Haupt-Backup intakt)"
+fi
+
 # Rotate: keep only newest MAX_BACKUPS versions (echter Platteninhalt, pfadsicher)
 BACKUP_COUNT=$(count_backups)
 if [ "$BACKUP_COUNT" -gt "$MAX_BACKUPS" ]; then
@@ -215,6 +274,19 @@ if [ "$WEBUI_COUNT" -gt "$MAX_BACKUPS" ]; then
         rm -f "$old_webui"
         log "Deleted (WebUI): $(basename "$old_webui")"
     done <<< "$OLDEST_WEBUI"
+fi
+
+# System-Rotation: ebenfalls max. MAX_BACKUPS Versionen (eigenes Prefix)
+SYSTEM_COUNT=$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'hermes-system-*.zip' 2>/dev/null | wc -l)
+if [ "$SYSTEM_COUNT" -gt "$MAX_BACKUPS" ]; then
+    DELETE_COUNT=$((SYSTEM_COUNT - MAX_BACKUPS))
+    log "Rotating: deleting $DELETE_COUNT oldest System-Backups"
+    OLDEST_SYSTEM=$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'hermes-system-*.zip' -printf '%T@ %p\n' 2>/dev/null | sort -n | head -n "$DELETE_COUNT" | cut -d' ' -f2- || true)
+    while IFS= read -r old_system; do
+        [ -n "$old_system" ] || continue
+        rm -f "$old_system"
+        log "Deleted (System): $(basename "$old_system")"
+    done <<< "$OLDEST_SYSTEM"
 fi
 
 update_status "success" "$SIZE"

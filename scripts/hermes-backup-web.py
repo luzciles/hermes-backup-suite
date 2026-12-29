@@ -96,6 +96,30 @@ def load_status():
         return {}
 
 
+SYNC_STATUS_FILE = os.path.expanduser("~/.werkbank-sync-status.json")
+WERKBANK_DIR = os.path.expanduser("~/Nextcloud Luzcile/Werkbank")
+AMETHYST_DIR = os.path.expanduser("~/Nextcloud Luzcile/amethyst")
+
+
+def load_sync_status():
+    try:
+        with open(SYNC_STATUS_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def disk_size(path: str) -> str:
+    try:
+        r = subprocess.run(["du", "-sh", path], capture_output=True, text=True,
+                           timeout=30)
+        if r.returncode == 0:
+            return r.stdout.split()[0]
+    except Exception:
+        pass
+    return "—"
+
+
 def _append_line(text: str):
     with _job_lock:
         _job["lines"].append(text)
@@ -283,6 +307,12 @@ PAGE_TEMPLATE = """<!doctype html>
     <div class="v">{status}</div></div>
   <div class="card"><div class="k">Max. Versionen</div>
     <div class="v">{max_backups}</div></div>
+  <div class="card"><div class="k">Werkbank-Sync (Nextcloud)</div>
+    <div class="v">{sync_last}</div></div>
+  <div class="card"><div class="k">Werkbank-Kopie</div>
+    <div class="v">{werkbank_size}</div></div>
+  <div class="card"><div class="k">Amethyst-Kopie</div>
+    <div class="v">{amethyst_size}</div></div>
 </section>
 
 <section>
@@ -377,7 +407,13 @@ function finish(ok) {{
 def render_html() -> str:
     backups = scan_backups()
     status = load_status()
+    sync = load_sync_status()
     now = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    sync_last = sync.get("last_success", "—")
+    if sync.get("last_error"):
+        sync_last += " (Fehler: " + str(sync["last_error"]) + ")"
+    werkbank_size = disk_size(WERKBANK_DIR) if os.path.isdir(WERKBANK_DIR) else "fehlt"
+    amethyst_size = disk_size(AMETHYST_DIR) if os.path.isdir(AMETHYST_DIR) else "fehlt"
     if backups:
         rows = "\n".join(
             f"""<div class="row">
@@ -398,6 +434,9 @@ def render_html() -> str:
         last_success=html.escape(str(status.get("last_success", "—"))),
         status=html.escape(str(status.get("status", "—"))),
         max_backups=MAX_BACKUPS,
+        sync_last=html.escape(str(sync_last)),
+        werkbank_size=html.escape(werkbank_size),
+        amethyst_size=html.escape(amethyst_size),
         rows=rows,
         port=PORT,
         backup_dir=html.escape(BACKUP_DIR),

@@ -12,7 +12,7 @@ Built for a single-user Linux desktop where the entire AI setup (agent config, s
 | `scripts/hermes-backup-dashboard.py` | Every 5 minutes: re-scans the backup directory **from disk** and regenerates a static HTML overview (no phantom entries possible) |
 | `scripts/hermes-backup-web.py` | Local web dashboard on `127.0.0.1:8789` with a **Restore button per backup** (safety snapshot → `hermes import --force` → gateway restart, streamed live into the browser) |
 | `scripts/hermes-backup-launcher.sh` | Idempotent launcher for the start-menu entry: starts the web server only if it isn't running, then opens the browser |
-| `systemd/*.service`, `*.timer` | User timers: hourly backup, 5-minute static dashboard refresh |
+| `systemd/*.service`, `*.timer` | User timers: hourly backup, 5-minute static dashboard refresh, daily Werkbank/Amethyst Nextcloud sync |
 | `desktop/hermes-backup-dashboard.desktop` | Start-menu entry "Hermes Backup Dashboard" |
 | `install.sh` | One-shot user-level installation (no sudo needed) |
 
@@ -53,7 +53,8 @@ hermes-backup-suite/
 │   ├── hermes-auto-backup.sh        # hourly backup + rotation + status
 │   ├── hermes-backup-dashboard.py   # static HTML refresh (5 min timer)
 │   ├── hermes-backup-web.py         # live dashboard + restore endpoint
-│   └── hermes-backup-launcher.sh    # start-menu launcher
+│   ├── hermes-backup-launcher.sh    # start-menu launcher
+│   └── werkbank-nextcloud-sync.sh   # daily Werkbank + Amethyst sync (02:00)
 ├── systemd/                         # user services + timers
 ├── desktop/                         # .desktop start-menu entry
 ├── docs/
