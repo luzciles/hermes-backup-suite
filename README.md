@@ -13,7 +13,7 @@ Built for a single-user Linux desktop where the entire AI setup (agent config, s
 | `scripts/backup-suite.py` | **Backup Suite**: standalone (stdlib only) app on `127.0.0.1:8789` — accordion view per backup type, detail views, check + restore-all without Hermes, desktop notifications. Supersedes `hermes-backup-web.py` |
 | `scripts/hermes-backup-web.py` | Legacy web dashboard on `127.0.0.1:8789` (superseded by `backup-suite.py`; kept for reference) |
 | `scripts/hermes-backup-launcher.sh` | Idempotent launcher for the start-menu entry: starts the web server only if it isn't running, then opens the browser |
-| `systemd/*.service`, `*.timer` | User timers: hourly backup + hourly Amethyst/Prism/Mailcraft/Steam/Obsidian-Vault/Flatpak/Dokumente/Config Nextcloud sync + hourly 2nd-disk mirror of hermes zips (all with change detection — skipped when nothing changed), 5-minute static dashboard refresh (Werkbank via Nextcloud client) |
+| `systemd/*.service`, `*.timer` | User timers: hourly backup + hourly Amethyst/Prism/Mailcraft/Steam/Obsidian-Vault/Flatpak/Dokumente/Config/AppImages Nextcloud sync + hourly 2nd-disk mirror of hermes zips (all with change detection — skipped when nothing changed), 5-minute static dashboard refresh (Werkbank via Nextcloud client) |
 | `desktop/hermes-backup-dashboard.desktop` | Start-menu entry "Hermes Backup Dashboard" |
 | `install.sh` | One-shot user-level installation (no sudo needed) |
 
@@ -56,7 +56,7 @@ hermes-backup-suite/
 │   ├── backup-suite.py              # Backup Suite app (accordion, check, restore-all, no Hermes)
 │   ├── hermes-backup-web.py         # legacy live dashboard (superseded by backup-suite.py)
 │   ├── hermes-backup-launcher.sh    # start-menu launcher
-│   ├── werkbank-nextcloud-sync.sh   # hourly Amethyst/Prism/Mailcraft/Steam/Obsidian-Vault/Flatpak/Dokumente/Config sync (change-checked; Werkbank via Nextcloud-Client)
+│   ├── werkbank-nextcloud-sync.sh   # hourly Amethyst/Prism/Mailcraft/Steam/Obsidian-Vault/Flatpak/Dokumente/Config/AppImages sync (change-checked; Werkbank via Nextcloud-Client)
 │   └── hermes-zip-mirror.sh         # hourly 2nd-disk mirror of hermes zips (only when new zips appeared)
 ├── systemd/                         # user services + timers
 ├── desktop/                         # .desktop start-menu entry
