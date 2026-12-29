@@ -125,17 +125,17 @@ SYNC_TARGETS = [
 TARGET_BY_KEY = {t["key"]: t for t in SYNC_TARGETS}
 
 SYNC_CATEGORIES = [
-    {"icon": "🎮", "title": "Spiele & Mods", "desc": "Amethyst, Mods & Spiele",
+    {"key": "amethyst", "icon": "🎮", "title": "Amethyst", "desc": "Mod-Manager, Profile & aktive Mods",
      "members": ["amethyst-config", "amethyst-share", "amethyst-flatpak", "games"]},
-    {"icon": "💻", "title": "Programme & Daten", "desc": "Prism Launcher, AppImages & Flatpaks",
+    {"key": "programme", "icon": "💻", "title": "Programme & Daten", "desc": "Prism Launcher, AppImages & Flatpaks",
      "members": ["prism", "appimages", "flatpak-data"]},
-    {"icon": "✉️", "title": "E-Mail", "desc": "Mailcraft-Konten & Nachrichten",
+    {"key": "email", "icon": "✉️", "title": "E-Mail", "desc": "Mailcraft-Konten & Nachrichten",
      "members": ["mailcraft-files", "mailcraft-share"]},
-    {"icon": "🎮", "title": "Steam", "desc": "Steam-Einstellungen & Screenshots",
+    {"key": "steam", "icon": "🎮", "title": "Steam", "desc": "Steam-Einstellungen & Screenshots",
      "members": ["steam"]},
-    {"icon": "📝", "title": "Obsidian", "desc": "Notizen & Einstellungen",
+    {"key": "obsidian", "icon": "📝", "title": "Obsidian", "desc": "Notizen & Einstellungen",
      "members": ["obsidian-vault"]},
-    {"icon": "📁", "title": "Dokumente & Einstellungen", "desc": "Dokumente & App-Configs",
+    {"key": "dokumente", "icon": "📁", "title": "Dokumente & Einstellungen", "desc": "Dokumente & App-Configs",
      "members": ["dokumente", "config"]},
 ]
 
@@ -309,8 +309,8 @@ def zip_listing(path):
 # aufklappbarer Unterordner (ohne expand = Bündel aus mehreren Pfaden).
 ZIP_CATEGORIES = {
     "hermes": [
-        {"icon": "🧠", "title": "Erinnerungen", "desc": "TencentDB — Erinnerungen, Verlauf, Gateway & Code-Patches an einem Ort",
-         "paths": ["tencentdb/"], "catalog": "tencentdb"},
+        {"icon": "🧠", "title": "Erinnerungen", "desc": "TencentDB + interne Hermes-Erinnerung an einem Ort",
+         "paths": ["tencentdb/", "memories/"], "catalog": "tencentdb"},
         {"icon": "💬", "title": "Sessions", "desc": "Gesprächsverlauf nach Projekt",
          "paths": ["sessions/"], "catalog": "sessions"},
         {"icon": "📚", "title": "Skills", "desc": "Fähigkeiten & Anleitungen nach Kategorie",
@@ -488,6 +488,24 @@ def run_check(dry_run=False):
 
 
 # ---------- Wiederherstellung ----------
+
+def restore_sync_category(key, dry_run=False):
+    """Ober-Kategorie komplett: alle Ziele der Kategorie nacheinander."""
+    cat = next((c for c in SYNC_CATEGORIES if c["key"] == key), None)
+    if not cat:
+        job_note(f"FEHLER: Unbekannte Kategorie: {key}")
+        return False
+    job_note(f"Ober-Kategorie: {cat['title']} ({len(cat['members'])} Ziele)")
+    ok = True
+    for member_key in cat["members"]:
+        t = TARGET_BY_KEY.get(member_key)
+        if not t:
+            job_note(f"  übersprungen: {member_key} (unbekannt)")
+            continue
+        if not restore_sync_target(t, dry_run):
+            ok = False
+    return ok
+
 
 def restore_sync_target(t, dry_run=False):
     job_note(f"— {t['name']}: {t['src']} → {t['dst']}")
@@ -1027,6 +1045,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._start_job("Restore (Auswahl)", name,
                             lambda d: restore_zip_files(path, kind, paths, d), dry_run)
+        elif route == "/api/restore-sync-category":
+            key = str(payload.get("category", ""))
+            if key not in {c["key"] for c in SYNC_CATEGORIES}:
+                self._json(400, {"error": "Unbekannte Kategorie"})
+                return
+            title = next(c["title"] for c in SYNC_CATEGORIES if c["key"] == key)
+            self._start_job(f"{title} komplett wiederherstellen", title,
+                            lambda d: restore_sync_category(key, d), dry_run)
         elif route == "/api/restore-sync":
             t = TARGET_BY_KEY.get(str(payload.get("target", "")))
             if not t:
@@ -1714,13 +1740,17 @@ function renderCatalog(view, j, file) {{
     const row = it => catalogRow('🧠', it.name, it.desc,
       'restoreTreePath(\\'zip\\', \\'' + it.file + '\\', \\'' + it.path + '\\')', 2,
       {{ value: it.path, onchange: 'toggleSel(this)' }});
-    return catalogRow('🧠', 'TencentDB komplett (alles)',
-      'Daten + Gateway + Code-Patches in einem Schritt — wie ein Voll-Backup',
+    return catalogRow('🧠', 'TencentDB',
+      'Daten + Gateway + Code-Patches in einem Schritt',
       'startJob(\\'/api/restore-tencentdb\\', {{file: \\'' + file + '\\', dry_run: dryRun()}})', 1, null) +
-      groupHeader('🗄️', 'TencentDB-Daten', j.data.length + ' Bereiche', 1,
+      groupHeader('🗄️', 'DB-Daten', j.data.length + ' Bereiche', 1,
         j.data.map(row).join(''), null) +
-      groupHeader('🔧', 'Gateway & Code-Patches', j.gateway.length + ' Teile', 1,
-        j.gateway.map(row).join(''), null);
+      groupHeader('🔧', 'Gateway', j.gateway.length + ' Teile', 1,
+        j.gateway.map(row).join(''), null) +
+      (j.hermes && j.hermes.length
+        ? groupHeader('📝', 'Interne Hermes-Erinnerung', j.hermes.length + ' Einträge', 1,
+            j.hermes.map(row).join(''), null)
+        : '');
   }}
   if (view === 'listen') {{
     return groupHeader('📦', 'Flatpak-Programme', j.flatpaks.length + ' Apps', 1,
@@ -2214,7 +2244,10 @@ def catalog_tencentdb(zip_path):
             {"name": "Code-Patches", "desc": "Kleine Korrekturen am Speicher-Code — ohne sie startet der Speicher nicht",
              "file": sz, "path": "memorycore-local/"},
         ]
-    return {"data": data, "gateway": gateway}
+    return {"data": data, "gateway": gateway,
+            "hermes": [{"name": "Interne Hermes-Erinnerung", "desc": "MEMORY.md + USER.md — interne Notizen des Agenten",
+                        "file": base, "path": "memories/"}]
+            if any(e.startswith("memories/") for e, _s in entries) else []}
 
 
 CATALOG_VIEWS = {
@@ -2292,6 +2325,7 @@ def render_html():
   <button class="chev" onclick="toggleChildren(this)">▸</button>
   <span class="icon">{cat['icon']}</span><span class="tname">{html.escape(cat['title'])}</span>
   <span class="tmeta">{html.escape(cat['desc'])} · {len(cat['members'])} Ziele</span>
+  <button class="btn small" onclick="startJob('/api/restore-sync-category', {{category: '{cat['key']}', dry_run: dryRun()}})">↺ Alles wiederherstellen</button>
 </div>
 <div class="tchildren" hidden>
 {chr(10).join(members)}
