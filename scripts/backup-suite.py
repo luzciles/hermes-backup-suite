@@ -265,6 +265,47 @@ def zip_listing(path):
     return True, entries, total
 
 
+# Saubere Kategorien für ZIPs: Pfade relativ zur ZIP-Wurzel, "expand" = einziger
+# aufklappbarer Unterordner (ohne expand = Bündel aus mehreren Pfaden).
+ZIP_CATEGORIES = {
+    "hermes": [
+        {"icon": "🧠", "title": "Erinnerungen", "desc": "TencentDB — Erinnerungen & Verlauf",
+         "paths": ["tencentdb/"], "expand": "tencentdb/"},
+        {"icon": "💬", "title": "Sessions", "desc": "Gesprächsverlauf (nach Monat)",
+         "paths": ["sessions/"], "expand": "sessions/"},
+        {"icon": "📚", "title": "Skills", "desc": "Fähigkeiten & Anleitungen",
+         "paths": ["skills/"], "expand": "skills/"},
+        {"icon": "🔌", "title": "Plugins", "desc": "Erweiterungen",
+         "paths": ["plugins/"], "expand": "plugins/"},
+        {"icon": "⏰", "title": "Geplante Aufgaben", "desc": "Cronjobs",
+         "paths": ["cron/"], "expand": "cron/"},
+        {"icon": "⚙️", "title": "Systemdaten", "desc": "Datenbanken, Cache & Protokolle",
+         "paths": ["state.db", "kanban.db", "projects.db", "auth.lock",
+                   "cache/", "logs/", ".curator_backups/"]},
+    ],
+    "webui": [
+        {"icon": "🌐", "title": "WebUI", "desc": "Quellcode + Config",
+         "paths": ["hermes-webui/"], "expand": "hermes-webui/"},
+    ],
+    "system": [
+        {"icon": "🔑", "title": "Zugangsdaten", "desc": "SSH-Schlüssel & Geheimnisse",
+         "paths": ["ssh/", "secrets/"]},
+        {"icon": "⚙️", "title": "Dienste & Skripte", "desc": "Units, Skripte, local-bin",
+         "paths": ["systemd-user/", "scripts/", "local-bin/"]},
+        {"icon": "🖥️", "title": "Desktop & Config", "desc": "KDE, Nextcloud-Client, Anwendungen",
+         "paths": ["kde/", "nextcloud-client/", "configs/", "applications/"]},
+        {"icon": "📋", "title": "Listen & Gateway", "desc": "Flatpak-/DNF-Listen, tdai-Gateway-Config",
+         "paths": ["flatpak-list.txt", "dnf-userinstalled.txt", "tdai-gateway.yaml"]},
+        {"icon": "🗄️", "title": "MemoryCore-Patches", "desc": "Lokale Code-Patches",
+         "paths": ["memorycore-local/"]},
+        {"icon": "🌐", "title": "Browser", "desc": "Firefox-Profile & Schlüssel",
+         "paths": ["browser/"]},
+        {"icon": "📝", "title": "Obsidian", "desc": "App-Config & Einstellungen",
+         "paths": ["obsidian/"]},
+    ],
+}
+
+
 def scan_zips(kind):
     rx = ZIP_RES[kind]
     items = []
@@ -1081,6 +1122,7 @@ function humanBytes(n) {{
 
 let sel = new Set();
 let view = {{ kind: null, file: null, key: null, prefix: '' }};
+const ZIP_CATEGORIES = {zip_categories};
 
 async function browse(kind, file, prefix) {{
   view = {{ kind, file: file || null, key: null, prefix: prefix || '' }};
@@ -1227,7 +1269,7 @@ function treeId(kind, key) {{
   return 'tree-' + kind + '-' + key.replace(/[^a-zA-Z0-9]/g, '_');
 }}
 
-async function toggleTree(kind, key) {{
+async function toggleTree(kind, key, zipKind, date) {{
   const el = document.getElementById(treeId(kind, key));
   if (!el) return;
   if (!el.hidden) {{ el.hidden = true; return; }}
@@ -1236,12 +1278,63 @@ async function toggleTree(kind, key) {{
   el.dataset.loaded = '1';
   el.innerHTML = '<div class="empty">Lade…</div>';
   try {{
-    const nodes = await loadChildren(kind, key, '');
-    el.innerHTML = renderTreeNodes(kind, key, nodes, 0, '') +
-      '<div class="treefoot"><button class="btn danger" onclick="restoreTreeSelection(\\'' + kind + '\\', \\'' + key + '\\')">Ausgewählte wiederherstellen (' + sel.size + ')</button></div>';
+    if (kind === 'zip') {{
+      const root = await loadChildren('zip', key, '');
+      el.innerHTML = renderZipCategories(key, zipKind || 'hermes', date || '', root);
+    }} else {{
+      const nodes = await loadChildren(kind, key, '');
+      el.innerHTML = renderTreeNodes(kind, key, nodes, 0, '') +
+        '<div class="treefoot"><button class="btn danger" onclick="restoreTreeSelection(\\'' + kind + '\\', \\'' + key + '\\')">Ausgewählte wiederherstellen (' + sel.size + ')</button></div>';
+    }}
   }} catch (e) {{
     el.innerHTML = '<div class="empty">Fehler: ' + e + '</div>';
   }}
+}}
+
+function renderZipCategories(file, zipKind, date, root) {{
+  const cats = ZIP_CATEGORIES[zipKind] || [];
+  const byPath = new Map();
+  for (const n of root) byPath.set(n.path, n);
+  let html = '';
+  for (const c of cats) {{
+    const present = c.paths.filter(p => byPath.has(p));
+    if (!present.length) continue;
+    const bytes = present.reduce((s, p) => s + (byPath.get(p).bytes || 0), 0);
+    const arr = '[' + present.map(p => "'" + p + "'").join(',') + ']';
+    html += '<div class="tnode" style="padding-left:0">' +
+      '<button class="chev" onclick="expandCategory(this, \\'' + file + '\\', ' + arr + ', \\'' + (c.expand || '') + '\\')">▸</button>' +
+      '<span class="icon">' + c.icon + '</span>' +
+      '<span class="tname">' + c.title + '</span>' +
+      '<span class="tmeta">' + c.desc + ' · ' + date + ' · ' + humanBytes(bytes) + '</span>' +
+      '<button class="btn small" onclick="restoreTreePaths(\\'zip\\', \\'' + file + '\\', ' + arr + ')">↺ Wiederherstellen</button>' +
+      '</div><div class="tchildren" hidden></div>';
+  }}
+  return html || '<div class="empty">Keine Kategorien für diese Version.</div>';
+}}
+
+async function expandCategory(btn, file, paths, expandPrefix) {{
+  const box = btn.parentElement.nextElementSibling;
+  if (!box || !box.classList.contains('tchildren')) return;
+  if (!box.hidden) {{ box.hidden = true; btn.textContent = '▸'; return; }}
+  if (!box.dataset.loaded) {{
+    box.dataset.loaded = '1';
+    box.innerHTML = '<div class="empty">Lade…</div>';
+    try {{
+      if (expandPrefix) {{
+        const children = await loadChildren('zip', file, expandPrefix);
+        box.innerHTML = renderTreeNodes('zip', file, children, 1, expandPrefix);
+      }} else {{
+        const root = await loadChildren('zip', file, '');
+        const wanted = new Set(paths);
+        box.innerHTML = root.filter(n => wanted.has(n.path))
+          .map(n => treeNodeHtml('zip', file, n, 1)).join('');
+      }}
+    }} catch (e) {{
+      box.innerHTML = '<div class="empty">Fehler: ' + e + '</div>';
+    }}
+  }}
+  box.hidden = false;
+  btn.textContent = '▾';
 }}
 
 async function loadChildren(kind, key, prefix) {{
@@ -1405,7 +1498,7 @@ def render_html():
                 extra = f"""<button class="btn small" onclick="startJob('/api/restore-zip-files', {{file: '{html.escape(it['name'], quote=True)}', paths: ['sessions/'], dry_run: dryRun()}})">Nur Sessions</button>"""
             rows += f"""<div class="row">
   <div class="row-main">
-    <span class="fname"><button class="chev" onclick="toggleTree('zip', '{html.escape(it['name'], quote=True)}')">▸</button> {html.escape(it['name'])}</span>
+    <span class="fname"><button class="chev" onclick="toggleTree('zip', '{html.escape(it['name'], quote=True)}', '{kind}', '{it['mtime'].strftime('%d.%m.%Y %H:%M')}')">▸</button> {html.escape(it['name'])}</span>
     <span class="fmeta">{it['mtime'].strftime('%d.%m.%Y %H:%M')} · {human_size(it['size'])}</span>
   </div>
   <div class="row-btns">
@@ -1485,6 +1578,7 @@ def render_html():
 
     return PAGE_TEMPLATE.format(
         now=now, sections="\n".join(sections), port=PORT,
+        zip_categories=json.dumps(ZIP_CATEGORIES, ensure_ascii=False),
         backup_dir=html.escape(BACKUP_DIR),
         chips=" ".join([
             f"<span class='chip'>💾 Hermes: <b>{len(scan_zips('hermes'))}</b> Versionen</span>",
