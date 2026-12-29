@@ -745,44 +745,36 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     st = os.stat(path)
                     ok, entries, total = zip_listing(path)
-                    base = {
-                        "kind": "zip", "type": key, "name": name,
+                    prefix = qs.get("prefix", [""])[0]
+                    if prefix and not prefix.endswith("/"):
+                        prefix += "/"
+                    subs, files = {}, []
+                    for en, sz in entries:
+                        if prefix:
+                            if not en.startswith(prefix) or len(en) <= len(prefix):
+                                continue
+                            rest = en[len(prefix):]
+                        else:
+                            rest = en
+                        if "/" in rest:
+                            top = rest.split("/", 1)[0]
+                            g = subs.setdefault(top, {"name": top, "count": 0, "bytes": 0})
+                            g["count"] += 1
+                            g["bytes"] += sz
+                        else:
+                            files.append({"name": rest, "path": en, "bytes": sz})
+                    files.sort(key=lambda f: (re.search(r"\d{8}_\d{6}", f["name"]).group()
+                                              if re.search(r"\d{8}_\d{6}", f["name"]) else "",
+                                              f["name"]), reverse=True)
+                    self._json(200, {
+                        "kind": "zip", "type": key, "name": name, "prefix": prefix,
                         "size": st.st_size, "human": human_size(st.st_size),
                         "mtime": datetime.fromtimestamp(st.st_mtime).strftime("%d.%m.%Y %H:%M"),
                         "integrity": ok, "count": len(entries),
                         "uncompressed": total,
-                    }
-                    prefix = qs.get("prefix", [""])[0]
-                    if prefix:
-                        if not prefix.endswith("/"):
-                            prefix += "/"
-                        subs, files = {}, []
-                        for en, sz in entries:
-                            if en.startswith(prefix) and len(en) > len(prefix):
-                                rest = en[len(prefix):]
-                                if "/" in rest:
-                                    top = rest.split("/", 1)[0]
-                                    g = subs.setdefault(top, {"name": top, "count": 0, "bytes": 0})
-                                    g["count"] += 1
-                                    g["bytes"] += sz
-                                else:
-                                    files.append({"name": rest, "path": en, "bytes": sz})
-                        base.update({
-                            "prefix": prefix,
-                            "dirs": sorted(subs.values(), key=lambda g: -g["count"]),
-                            "files": files[:200],
-                        })
-                        self._json(200, base)
-                        return
-                    groups = {}
-                    for en, sz in entries:
-                        top = en.split("/", 1)[0]
-                        g = groups.setdefault(top, {"name": top, "count": 0, "bytes": 0,
-                                                    "is_dir": "/" in en})
-                        g["count"] += 1
-                        g["bytes"] += sz
-                    base["groups"] = sorted(groups.values(), key=lambda g: -g["count"])
-                    self._json(200, base)
+                        "dirs": sorted(subs.values(), key=lambda g: -g["count"]),
+                        "files": files[:300],
+                    })
                     return
             self._json(400, {"error": "Unzulässiger Dateiname"})
             return
@@ -791,22 +783,27 @@ class Handler(BaseHTTPRequestHandler):
             if not t:
                 self._json(400, {"error": "Unbekanntes Ziel"})
                 return
+            prefix = qs.get("prefix", [""])[0].strip("/")
+            if prefix and not safe_rel(prefix):
+                self._json(400, {"error": "Ungültiger Pfad"})
+                return
+            base = os.path.join(t["src"], prefix) if prefix else t["src"]
             first = []
-            if os.path.isdir(t["src"]):
+            if os.path.isdir(base):
                 try:
-                    for e in sorted(os.scandir(t["src"]), key=lambda x: x.name):
+                    for e in sorted(os.scandir(base), key=lambda x: x.name):
                         first.append({"name": e.name, "kind": "dir" if e.is_dir() else "file"})
                 except OSError:
                     pass
             newest = newest_mtime(t["src"]) if os.path.isdir(t["src"]) else None
             self._json(200, {
-                "kind": "sync", "key": t["key"], "name": t["name"],
+                "kind": "sync", "key": t["key"], "name": t["name"], "prefix": prefix,
                 "source": t["src"], "dest": t["dst"],
                 "exists": os.path.isdir(t["src"]),
                 "size": disk_size(t["src"]) if os.path.isdir(t["src"]) else "—",
                 "count": file_count(t["src"]) if os.path.isdir(t["src"]) else None,
                 "newest": newest.strftime("%d.%m.%Y %H:%M") if newest else "—",
-                "first_level": first[:200]})
+                "first_level": first[:300]})
             return
         self._json(400, {"error": "kind fehlt (zip oder sync)"})
 
@@ -916,40 +913,61 @@ PAGE_TEMPLATE = """<!doctype html>
   :root {{ color-scheme: dark; }}
   * {{ box-sizing: border-box; }}
   body {{ margin: 0; padding: 24px; font-family: system-ui, sans-serif;
-         background: #14161a; color: #e8eaed; }}
-  header h1 {{ margin: 0 0 4px; font-size: 22px; }}
-  header .sub {{ color: #9aa0a6; font-size: 13px; margin-bottom: 16px; }}
+         background: #000; color: #e8eaed; }}
+  header .brand {{ display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }}
+  header .brand .logo {{ font-size: 30px; }}
+  header h1 {{ margin: 0; font-size: 22px; }}
+  header .sub {{ color: #9aa0a6; font-size: 13px; margin-bottom: 14px; }}
+  .chips {{ display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }}
+  .chip {{ background: #000; border: 1px solid #2a2a2a; border-radius: 999px;
+          padding: 5px 12px; font-size: 12px; color: #c9ced4; }}
+  .chip b {{ color: #6fd08c; }}
   .actions {{ display: flex; gap: 10px; align-items: center; margin-bottom: 20px;
               flex-wrap: wrap; }}
-  .btn {{ background: #1e2126; color: #e8eaed; border: 1px solid #2c313a;
+  .btn {{ background: #000; color: #e8eaed; border: 1px solid #3a3f47;
          border-radius: 8px; padding: 9px 16px; font-size: 14px; font-weight: 600;
          cursor: pointer; }}
   .btn:hover:not(:disabled) {{ border-color: #9aa0a6; }}
-  .btn.primary {{ background: #2d5a3d; border-color: #3d7a52; }}
-  .btn.danger {{ background: #5a2d2d; border-color: #7a3d3d; }}
+  .btn.primary {{ background: #1d4d2e; border-color: #2d7a45; }}
+  .btn.danger {{ background: #4d1d1d; border-color: #7a2d2d; }}
   .btn:disabled {{ opacity: .45; cursor: not-allowed; }}
   .btn.small {{ padding: 5px 10px; font-size: 12px; }}
-  details.section {{ background: #1e2126; border: 1px solid #2c313a;
-                    border-radius: 10px; margin-bottom: 12px; padding: 12px 16px; }}
-  details.section > summary {{ cursor: pointer; font-weight: 600; font-size: 15px; }}
+  details.section {{ background: #000; border: 1px solid #2a2a2a;
+                    border-radius: 12px; margin-bottom: 12px; padding: 12px 16px; }}
+  details.section > summary {{ cursor: pointer; font-weight: 600; font-size: 15px;
+                              display: flex; align-items: center; gap: 8px; }}
   details.section > summary .meta {{ color: #9aa0a6; font-weight: 400; font-size: 12px; }}
+  details.section > summary .badge {{ margin-left: auto; }}
+  .badge {{ font-size: 11px; font-weight: 700; border-radius: 999px; padding: 3px 9px; }}
+  .badge.ok {{ background: #1d4d2e; color: #9fe8b4; }}
+  .badge.bad {{ background: #4d1d1d; color: #f2a6a0; }}
+  .badge.mut {{ background: #1a1a1a; color: #9aa0a6; }}
   .row {{ display: flex; align-items: center; justify-content: space-between;
-         gap: 12px; padding: 8px 0; border-top: 1px solid #2c313a; }}
+         gap: 12px; padding: 9px 0; border-top: 1px solid #1a1a1a; }}
   .row-main {{ display: flex; flex-direction: column; min-width: 0; }}
   .fname {{ font-weight: 600; font-size: 14px; word-break: break-all; }}
   .fmeta {{ color: #9aa0a6; font-size: 12px; margin-top: 2px; }}
-  .row-btns {{ display: flex; gap: 8px; flex-shrink: 0; }}
-  #detail {{ background: #1e2126; border: 1px solid #2c313a; border-radius: 10px;
+  .row-btns {{ display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }}
+  #detail {{ background: #000; border: 1px solid #2a2a2a; border-radius: 12px;
             padding: 14px 16px; margin-bottom: 12px; }}
-  #detail h3 {{ margin: 0 0 8px; font-size: 15px; }}
+  .crumbs {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+            font-size: 14px; margin-bottom: 10px; }}
+  .crumbs button {{ background: none; border: none; color: #8ab4f8; cursor: pointer;
+                   font-size: 14px; padding: 2px 4px; }}
+  .crumbs button:hover {{ text-decoration: underline; }}
+  .crumbs .sep {{ color: #555; }}
+  .toolbar {{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+             margin-bottom: 10px; }}
+  .toolbar input[type=search] {{ background: #000; color: #e8eaed;
+                                border: 1px solid #3a3f47; border-radius: 8px;
+                                padding: 6px 10px; font-size: 13px; width: 220px; }}
   #detail table {{ border-collapse: collapse; width: 100%; font-size: 13px; }}
-  #detail th, #detail td {{ text-align: left; padding: 5px 8px;
-                           border-bottom: 1px solid #2c313a; }}
+  #detail th, #detail td {{ text-align: left; padding: 7px 8px;
+                           border-bottom: 1px solid #1a1a1a; }}
   #detail th {{ color: #9aa0a6; font-weight: 600; }}
-  #detail pre {{ background: #0d0f12; border: 1px solid #2c313a; border-radius: 8px;
-                padding: 12px; font-size: 12px; max-height: 320px; overflow-y: auto;
-                white-space: pre-wrap; word-break: break-all; margin: 0; }}
-  #jobsec pre {{ background: #0d0f12; border: 1px solid #2c313a;
+  #detail tr:hover td {{ background: #0a0a0a; }}
+  .icon {{ font-size: 15px; }}
+  #jobsec pre {{ background: #000; border: 1px solid #2a2a2a;
                 border-radius: 10px; padding: 14px; font-size: 12px;
                 line-height: 1.5; max-height: 420px; overflow-y: auto;
                 white-space: pre-wrap; word-break: break-all; }}
@@ -957,13 +975,14 @@ PAGE_TEMPLATE = """<!doctype html>
   #jobstate.bad {{ color: #f28b82; }}
   .empty {{ color: #9aa0a6; padding: 8px 0; }}
   footer {{ color: #9aa0a6; font-size: 12px; margin-top: 28px;
-           border-top: 1px solid #2c313a; padding-top: 12px; }}
+           border-top: 1px solid #1a1a1a; padding-top: 12px; }}
 </style>
 </head>
 <body>
 <header>
-  <h1>🛡️ Backup Suite</h1>
-  <div class="sub">Alle Sicherungen dieses PCs — Prüfung &amp; Wiederherstellung ohne Hermes · {now}</div>
+  <div class="brand"><span class="logo">🛡️</span><h1>Backup Suite</h1></div>
+  <div class="sub">Alle Sicherungen dieses PCs — prüfen &amp; wiederherstellen, ohne Hermes · {now}</div>
+  <div class="chips">{chips}</div>
 </header>
 
 <div class="actions">
@@ -1039,26 +1058,37 @@ function finish(ok) {{
   $("jobstate").className = ok ? "ok" : "bad";
 }}
 
-function checkedValues(id) {{
-  return Array.from(document.querySelectorAll('#' + id + ' input[type=checkbox]:checked'))
-    .map(cb => cb.value);
+function fileIcon(name) {{
+  if (name.endsWith('.db') || name.endsWith('.sqlite') || name.endsWith('-wal') || name.endsWith('-shm')) return '🗄️';
+  if (name.endsWith('.json')) return '🧾';
+  if (name.endsWith('.yaml') || name.endsWith('.yml') || name.endsWith('.toml')) return '⚙️';
+  if (name.endsWith('.sh') || name.endsWith('.py')) return '📜';
+  if (name.endsWith('.zip') || name.endsWith('.7z') || name.endsWith('.rar')) return '🗜️';
+  return '📄';
+}}
+function humanBytes(n) {{
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+  return (n / 1073741824).toFixed(2) + ' GB';
 }}
 
-async function restoreSelectedZip(file) {{
-  const paths = checkedValues('detail');
-  if (!paths.length) {{ alert('Nichts ausgewählt.'); return; }}
-  await startJob('/api/restore-zip-files', {{ file, paths, dry_run: dryRun() }});
-}}
+let sel = new Set();
+let view = {{ kind: null, file: null, key: null, prefix: '' }};
 
-async function restoreSelectedSync(key) {{
-  const subdirs = checkedValues('detail');
-  if (!subdirs.length) {{ alert('Nichts ausgewählt.'); return; }}
-  await startJob('/api/restore-sync-subdirs', {{ target: key, subdirs, dry_run: dryRun() }});
-}}
-
-async function showZipDetail(file, prefix) {{
+async function browse(kind, file, prefix) {{
+  view = {{ kind, file: file || null, key: null, prefix: prefix || '' }};
   const q = 'kind=zip&file=' + encodeURIComponent(file) +
             (prefix ? '&prefix=' + encodeURIComponent(prefix) : '');
+  await loadView(q);
+}}
+async function browseSync(key, prefix) {{
+  view = {{ kind: 'sync', file: null, key, prefix: prefix || '' }};
+  const q = 'kind=sync&target=' + encodeURIComponent(key) +
+            (prefix ? '&prefix=' + encodeURIComponent(prefix) : '');
+  await loadView(q);
+}}
+async function loadView(q) {{
   const d = $("detail");
   d.hidden = false;
   d.innerHTML = "<h3>Lade…</h3>";
@@ -1066,45 +1096,111 @@ async function showZipDetail(file, prefix) {{
   try {{ j = await (await fetch('/api/detail?' + q)).json(); }}
   catch (e) {{ d.innerHTML = "<h3>Fehler</h3><pre>" + e + "</pre>"; return; }}
   if (j.error) {{ d.innerHTML = "<h3>Fehler</h3><pre>" + j.error + "</pre>"; return; }}
-  const head = j.name + " · " + j.human + " · " + j.mtime + " · " + j.count +
-               " Dateien · entpackt " + (j.uncompressed / 1048576).toFixed(0) + " MB · " +
-               (j.integrity ? "Integrität OK" : "INTEGRITÄT FEHLER");
-  let html = "<h3>" + head + "</h3>";
-  if (j.prefix) {{
-    html += "<p>Ordner: <b>" + j.prefix + "</b> " +
-      "<button class='btn small' onclick=\\"showZipDetail('" + file + "', '')\\">↑ Zurück</button></p>";
-    html += "<table><tr><th></th><th>Name</th><th>Typ</th><th>Größe</th></tr>";
-    for (const g of (j.dirs || []))
-      html += "<tr><td><input type='checkbox' value='" + j.prefix + g.name + "/'></td><td>" + g.name + "/</td><td>Ordner (" + g.count + " Dateien)</td><td>" + (g.bytes/1048576).toFixed(1) + " MB</td><td><button class='btn small' onclick=\\"showZipDetail('" + file + "', '" + j.prefix + g.name + "/')\\">öffnen</button></td></tr>";
-    for (const f of (j.files || []))
-      html += "<tr><td><input type='checkbox' value='" + f.path + "'></td><td>" + f.name + "</td><td>Datei</td><td>" + f.bytes + " Bytes</td></tr>";
+  renderView(j);
+}}
+
+function crumbsHtml(rootLabel, prefix) {{
+  let h = "<div class='crumbs'>";
+  const parts = prefix.split('/').filter(Boolean);
+  h += "<button onclick='goRoot()'>" + rootLabel + "</button>";
+  let acc = '';
+  parts.forEach((p, i) => {{
+    acc += p + '/';
+    h += "<span class='sep'>›</span><button onclick='goPrefix(\\"" + acc + "\\")'>" + p + "</button>";
+  }});
+  h += "</div>";
+  return h;
+}}
+function goRoot() {{
+  if (view.kind === 'zip') browse('zip', view.file, '');
+  else browseSync(view.key, '');
+}}
+function goPrefix(p) {{
+  if (view.kind === 'zip') browse('zip', view.file, p);
+  else browseSync(view.key, p);
+}}
+function goParent() {{
+  const parts = view.prefix.split('/').filter(Boolean);
+  parts.pop();
+  goPrefix(parts.length ? parts.join('/') + '/' : '');
+}}
+
+function renderView(j) {{
+  const d = $("detail");
+  let html = '';
+  if (j.kind === 'zip') {{
+    html += crumbsHtml('📦 ' + j.name, j.prefix);
+    html += "<div class='toolbar'>";
+    if (j.prefix) html += "<button class='btn small' onclick='goParent()'>← Zurück</button>";
+    html += "<input type='search' placeholder='🔍 Filter…' oninput='filterRows(this.value)'>";
+    html += "<span style='color:#9aa0a6;font-size:12px'>" + j.count + " Dateien gesamt · " +
+            (j.integrity ? "✓ Integrität OK" : "✘ INTEGRITÄT FEHLER") + "</span>";
+    html += "</div>";
+    html += "<table><tr><th></th><th>Name</th><th>Inhalt</th><th>Größe</th><th></th></tr>";
+    for (const g of (j.dirs || [])) {{
+      const path = j.prefix + g.name + '/';
+      html += "<tr data-name='" + g.name.toLowerCase() + "'><td><input type='checkbox' value='" + path + "' " +
+              (sel.has(path) ? 'checked' : '') + " onchange='toggleSel(this)'></td>" +
+              "<td><span class='icon'>📁</span> <a href='#' onclick='event.preventDefault();browse(\\'zip\\', \\'" + j.name + "\\', \\'" + path + "\\')' style='color:#8ab4f8'>" + g.name + "</a></td>" +
+              "<td>" + g.count + " Dateien</td><td>" + humanBytes(g.bytes) + "</td>" +
+              "<td><button class='btn small' onclick=\\"restoreZipPath('" + j.name + "', '" + path + "')\\">↺ Ordner</button></td></tr>";
+    }}
+    for (const f of (j.files || [])) {{
+      html += "<tr data-name='" + f.name.toLowerCase() + "'><td><input type='checkbox' value='" + f.path + "' " +
+              (sel.has(f.path) ? 'checked' : '') + " onchange='toggleSel(this)'></td>" +
+              "<td><span class='icon'>" + fileIcon(f.name) + "</span> " + f.name + "</td>" +
+              "<td>—</td><td>" + humanBytes(f.bytes) + "</td>" +
+              "<td><button class='btn small' onclick=\\"restoreZipPath('" + j.name + "', '" + f.path + "')\\">↺ Datei</button></td></tr>";
+    }}
     html += "</table>";
+    html += "<p><button class='btn danger' onclick='restoreZipSelection()'>Ausgewählte wiederherstellen (" + sel.size + ")</button></p>";
   }} else {{
-    html += "<table><tr><th></th><th>Ordner/Datei</th><th>Inhalt</th><th>Größe</th></tr>";
-    for (const g of (j.groups || []))
-      html += "<tr><td><input type='checkbox' value='" + (g.is_dir ? g.name + '/' : g.name) + "'></td><td>" + g.name + "</td><td>" + g.count + " Einträge</td><td>" + (g.bytes/1048576).toFixed(1) + " MB</td><td><button class='btn small' onclick=\\"showZipDetail('" + file + "', '" + g.name + "/')\\">öffnen</button></td></tr>";
+    html += crumbsHtml('☁️ ' + j.name, j.prefix);
+    html += "<div class='toolbar'>";
+    if (j.prefix) html += "<button class='btn small' onclick='goParent()'>← Zurück</button>";
+    html += "<input type='search' placeholder='🔍 Filter…' oninput='filterRows(this.value)'>";
+    html += "<span style='color:#9aa0a6;font-size:12px'>" + j.size + " · " + (j.count ?? '—') + " Dateien · neueste: " + j.newest + "</span>";
+    html += "</div>";
+    html += "<table><tr><th></th><th>Name</th><th>Typ</th><th></th></tr>";
+    for (const e of (j.first_level || [])) {{
+      const val = j.prefix ? j.prefix + '/' + e.name : e.name;
+      html += "<tr data-name='" + e.name.toLowerCase() + "'><td><input type='checkbox' value='" + val + "' " +
+              (sel.has(val) ? 'checked' : '') + " onchange='toggleSel(this)'></td>" +
+              "<td><span class='icon'>" + (e.kind === 'dir' ? '📁' : fileIcon(e.name)) + "</span> " +
+              (e.kind === 'dir'
+                ? "<a href='#' onclick='event.preventDefault();browseSync(\\'" + j.key + "\\', \\'" + val + "\\')' style='color:#8ab4f8'>" + e.name + "</a>"
+                : e.name) + "</td>" +
+              "<td>" + (e.kind === 'dir' ? 'Ordner' : 'Datei') + "</td>" +
+              "<td><button class='btn small' onclick=\\"restoreSyncPath('" + j.key + "', '" + val + "')\\">↺</button></td></tr>";
+    }}
     html += "</table>";
+    html += "<p><button class='btn danger' onclick='restoreSyncSelection()'>Ausgewählte wiederherstellen (" + sel.size + ")</button></p>";
   }}
-  html += "<p><button class='btn danger' onclick=\\"restoreSelectedZip('" + file + "')\\">Ausgewählte wiederherstellen</button></p>";
   d.innerHTML = html;
 }}
 
-async function showSyncDetail(key) {{
-  const d = $("detail");
-  d.hidden = false;
-  d.innerHTML = "<h3>Lade…</h3>";
-  let j;
-  try {{ j = await (await fetch('/api/detail?kind=sync&target=' + encodeURIComponent(key))).json(); }}
-  catch (e) {{ d.innerHTML = "<h3>Fehler</h3><pre>" + e + "</pre>"; return; }}
-  if (j.error) {{ d.innerHTML = "<h3>Fehler</h3><pre>" + j.error + "</pre>"; return; }}
-  const head = j.name + " · " + j.size + " · " + (j.count ?? "—") + " Dateien · neueste: " + j.newest;
-  let html = "<h3>" + head + "</h3><p>Quelle: " + j.source + "<br>Ziel: " + j.dest + "</p>";
-  html += "<table><tr><th></th><th>Name</th><th>Typ</th></tr>";
-  for (const e of (j.first_level || []))
-    html += "<tr><td><input type='checkbox' value='" + e.name + "'></td><td>" + e.name + "</td><td>" + (e.kind === 'dir' ? 'Ordner' : 'Datei') + "</td></tr>";
-  html += "</table>";
-  html += "<p><button class='btn danger' onclick=\\"restoreSelectedSync('" + key + "')\\">Ausgewählte wiederherstellen</button></p>";
-  d.innerHTML = html;
+function toggleSel(cb) {{
+  if (cb.checked) sel.add(cb.value); else sel.delete(cb.value);
+}}
+function filterRows(q) {{
+  q = q.toLowerCase();
+  document.querySelectorAll('#detail tbody tr, #detail table tr[data-name]').forEach(tr => {{
+    tr.style.display = (!q || (tr.dataset.name || '').includes(q)) ? '' : 'none';
+  }});
+}}
+async function restoreZipPath(file, path) {{
+  await startJob('/api/restore-zip-files', {{ file, paths: [path], dry_run: dryRun() }});
+}}
+async function restoreZipSelection() {{
+  if (!sel.size) {{ alert('Nichts ausgewählt.'); return; }}
+  await startJob('/api/restore-zip-files', {{ file: view.file, paths: [...sel], dry_run: dryRun() }});
+}}
+async function restoreSyncPath(key, subdir) {{
+  await startJob('/api/restore-sync-subdirs', {{ target: key, subdirs: [subdir], dry_run: dryRun() }});
+}}
+async function restoreSyncSelection() {{
+  if (!sel.size) {{ alert('Nichts ausgewählt.'); return; }}
+  await startJob('/api/restore-sync-subdirs', {{ target: view.key, subdirs: [...sel], dry_run: dryRun() }});
 }}
 </script>
 </body>
@@ -1129,7 +1225,7 @@ def render_html():
     <span class="fmeta">{it['mtime'].strftime('%d.%m.%Y %H:%M')} · {human_size(it['size'])}</span>
   </div>
   <div class="row-btns">
-    <button class="btn small" onclick="showZipDetail('{html.escape(it['name'], quote=True)}')">Inhalt</button>
+    <button class="btn small" onclick="browse('zip', '{html.escape(it['name'], quote=True)}', '')">📂 Durchsuchen</button>
     {extra}
     <button class="btn small" onclick="startJob('{restore_url(kind)}', {{file: '{html.escape(it['name'], quote=True)}', dry_run: dryRun()}})">Komplett</button>
   </div>
@@ -1137,7 +1233,8 @@ def render_html():
         if not rows:
             rows = '<div class="empty">Keine Versionen vorhanden.</div>'
         sections.append(f"""<details class="section">
-  <summary>{title} <span class="meta">— {len(items)} Versionen · {note}</span></summary>
+  <summary>{title} <span class="meta">— {len(items)} Versionen · {note}</span>
+  <span class="badge {'ok' if items else 'bad'}">{'✓ vorhanden' if items else '✘ fehlt'}</span></summary>
   {rows}
 </details>""")
 
@@ -1157,12 +1254,13 @@ def render_html():
     <span class="fmeta">{disk_size(t['src']) if exists else 'fehlt'} · {html.escape(t['src'])}</span>
   </div>
   <div class="row-btns">
-    <button class="btn small" onclick="showSyncDetail('{t['key']}')">Inhalt</button>
+    <button class="btn small" onclick="browseSync('{t['key']}', '')">📂 Durchsuchen</button>
     <button class="btn small" onclick="startJob('/api/restore-sync', {{target: '{t['key']}', dry_run: dryRun()}})">Komplett</button>
   </div>
 </div>"""
     sections.append(f"""<details class="section">
-  <summary>☁️ Nextcloud-Sync <span class="meta">— {len(SYNC_TARGETS)} Ziele, stündlich mit Änderungsprüfung</span></summary>
+  <summary>☁️ Nextcloud-Sync <span class="meta">— {len(SYNC_TARGETS)} Ziele, stündlich mit Änderungsprüfung</span>
+  <span class="badge ok">✓ {sum(1 for t in SYNC_TARGETS if os.path.isdir(t['src']))}/{len(SYNC_TARGETS)} da</span></summary>
   {rows}
 </details>""")
 
@@ -1201,7 +1299,14 @@ def render_html():
 
     return PAGE_TEMPLATE.format(
         now=now, sections="\n".join(sections), port=PORT,
-        backup_dir=html.escape(BACKUP_DIR))
+        backup_dir=html.escape(BACKUP_DIR),
+        chips=" ".join([
+            f"<span class='chip'>💾 Hermes: <b>{len(scan_zips('hermes'))}</b> Versionen</span>",
+            f"<span class='chip'>🌐 WebUI: <b>{len(scan_zips('webui'))}</b></span>",
+            f"<span class='chip'>⚙️ System: <b>{len(scan_zips('system'))}</b></span>",
+            f"<span class='chip'>☁️ Sync-Ziele: <b>{sum(1 for t in SYNC_TARGETS if os.path.isdir(t['src']))}/{len(SYNC_TARGETS)}</b></span>",
+            f"<span class='chip'>💽 Zweitkopie: <b>{n_mirror}</b> ZIPs</span>",
+        ]))
 
 
 def main():
