@@ -271,17 +271,17 @@ ZIP_CATEGORIES = {
     "hermes": [
         {"icon": "🧠", "title": "Erinnerungen", "desc": "TencentDB — Erinnerungen & Verlauf",
          "paths": ["tencentdb/"], "expand": "tencentdb/"},
-        {"icon": "💬", "title": "Sessions", "desc": "Gesprächsverlauf (nach Monat)",
-         "paths": ["sessions/"], "expand": "sessions/"},
-        {"icon": "📚", "title": "Skills", "desc": "Fähigkeiten & Anleitungen",
-         "paths": ["skills/"], "expand": "skills/"},
+        {"icon": "💬", "title": "Sessions", "desc": "Gesprächsverlauf nach Projekt",
+         "paths": ["sessions/"], "catalog": "sessions"},
+        {"icon": "📚", "title": "Skills", "desc": "Fähigkeiten & Anleitungen nach Kategorie",
+         "paths": ["skills/"], "catalog": "skills"},
         {"icon": "🔌", "title": "Plugins", "desc": "Erweiterungen",
-         "paths": ["plugins/"], "expand": "plugins/"},
+         "paths": ["plugins/"], "catalog": "plugins"},
         {"icon": "⏰", "title": "Geplante Aufgaben", "desc": "Cronjobs",
-         "paths": ["cron/"], "expand": "cron/"},
+         "paths": ["cron/"], "catalog": "cron"},
         {"icon": "⚙️", "title": "Systemdaten", "desc": "Datenbanken, Cache & Protokolle",
          "paths": ["state.db", "kanban.db", "projects.db", "auth.lock",
-                   "cache/", "logs/", ".curator_backups/"]},
+                   "cache/", "logs/", ".curator_backups/"], "catalog": "systemdaten"},
     ],
     "webui": [
         {"icon": "🌐", "title": "WebUI", "desc": "Quellcode + Config",
@@ -764,10 +764,29 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, dict(_job))
         elif route == "/api/detail":
             self._detail()
+        elif route == "/api/catalog":
+            self._catalog()
         elif route in ("/", "/index.html"):
             self._send(200, render_html())
         else:
             self._send(404, "Nicht gefunden", "text/plain; charset=utf-8")
+
+    def _catalog(self):
+        qs = parse_qs(urlparse(self.path).query)
+        fname = qs.get("file", [""])[0]
+        view = qs.get("view", [""])[0]
+        if not fname or not re.match(r"^hermes-(backup|webui|system)-\d{2}\.\d{2}\.\d{4}_\d{2}:\d{2}\.zip$",
+                                     fname) or view not in CATALOG_VIEWS:
+            self._json(400, {"error": "Ungültige Anfrage"})
+            return
+        path = os.path.join(BACKUP_DIR, fname)
+        if not os.path.isfile(path):
+            self._json(404, {"error": "ZIP nicht gefunden"})
+            return
+        try:
+            self._json(200, CATALOG_VIEWS[view](path))
+        except Exception as exc:
+            self._json(500, {"error": str(exc)})
 
     def _detail(self):
         qs = parse_qs(urlparse(self.path).query)
@@ -1013,6 +1032,7 @@ PAGE_TEMPLATE = """<!doctype html>
   .tname {{ font-weight: 600; }}
   .tmeta {{ color: #9aa0a6; font-size: 12px; margin-left: auto; padding-right: 6px; }}
   .tchildren {{ margin-left: 4px; }}
+  .cdesc {{ color: #9aa0a6; font-size: 12px; margin-top: 1px; overflow-wrap: anywhere; }}
   .treefoot {{ padding: 8px 6px 2px; }}
   #jobsec pre {{ background: #000; border: 1px solid #2a2a2a;
                 border-radius: 10px; padding: 14px; font-size: 12px;
@@ -1302,7 +1322,7 @@ function renderZipCategories(file, zipKind, date, root) {{
     const bytes = present.reduce((s, p) => s + (byPath.get(p).bytes || 0), 0);
     const arr = '[' + present.map(p => "'" + p + "'").join(',') + ']';
     html += '<div class="tnode" style="padding-left:0">' +
-      '<button class="chev" onclick="expandCategory(this, \\'' + file + '\\', ' + arr + ', \\'' + (c.expand || '') + '\\')">▸</button>' +
+      '<button class="chev" onclick="expandCategory(this, \\'' + file + '\\', ' + arr + ', \\'' + (c.expand || '') + '\\', \\'' + (c.catalog || '') + '\\')">▸</button>' +
       '<span class="icon">' + c.icon + '</span>' +
       '<span class="tname">' + c.title + '</span>' +
       '<span class="tmeta">' + c.desc + ' · ' + date + ' · ' + humanBytes(bytes) + '</span>' +
@@ -1312,7 +1332,7 @@ function renderZipCategories(file, zipKind, date, root) {{
   return html || '<div class="empty">Keine Kategorien für diese Version.</div>';
 }}
 
-async function expandCategory(btn, file, paths, expandPrefix) {{
+async function expandCategory(btn, file, paths, expandPrefix, catalog) {{
   const box = btn.parentElement.nextElementSibling;
   if (!box || !box.classList.contains('tchildren')) return;
   if (!box.hidden) {{ box.hidden = true; btn.textContent = '▸'; return; }}
@@ -1320,7 +1340,11 @@ async function expandCategory(btn, file, paths, expandPrefix) {{
     box.dataset.loaded = '1';
     box.innerHTML = '<div class="empty">Lade…</div>';
     try {{
-      if (expandPrefix) {{
+      if (catalog) {{
+        const j = await (await fetch('/api/catalog?file=' + encodeURIComponent(file) + '&view=' + encodeURIComponent(catalog))).json();
+        if (j.error) throw new Error(j.error);
+        box.innerHTML = renderCatalog(catalog, j, file);
+      }} else if (expandPrefix) {{
         const children = await loadChildren('zip', file, expandPrefix);
         box.innerHTML = renderTreeNodes('zip', file, children, 1, expandPrefix);
       }} else {{
@@ -1335,6 +1359,77 @@ async function expandCategory(btn, file, paths, expandPrefix) {{
   }}
   box.hidden = false;
   btn.textContent = '▾';
+}}
+
+const FRIENDLY_TENCENTDB = {{ 'memory-tdai': 'TencentDB', 'instances': 'Erinnerungen',
+  'conversations': 'Gesprächsverlauf', 'records': 'Aufzeichnungen', 'profiles': 'Profile' }};
+function friendlyName(n) {{
+  if (n.path.startsWith('tencentdb/') && FRIENDLY_TENCENTDB[n.name]) return FRIENDLY_TENCENTDB[n.name];
+  return n.name;
+}}
+
+function fmtDate(ts) {{
+  const d = new Date(ts * 1000);
+  return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear();
+}}
+
+function catalogRow(icon, name, desc, restoreFn, depth) {{
+  return '<div class="tnode" style="padding-left:' + (depth * 20) + 'px; align-items:flex-start">' +
+    '<span class="chev-spacer"></span><span class="icon">' + icon + '</span>' +
+    '<div style="flex:1; min-width:0"><div class="tname">' + name + '</div>' +
+    (desc ? '<div class="cdesc">' + desc + '</div>' : '') + '</div>' +
+    (restoreFn ? '<button class="btn small" onclick="' + restoreFn + '">↺</button>' : '') +
+    '</div>';
+}}
+
+function groupHeader(icon, name, count, depth, childrenHtml) {{
+  return '<div class="tnode" style="padding-left:' + (depth * 20) + 'px">' +
+    '<button class="chev" onclick="toggleChildren(this)">▸</button>' +
+    '<span class="icon">' + icon + '</span><span class="tname">' + name + '</span>' +
+    '<span class="tmeta">' + count + '</span></div>' +
+    '<div class="tchildren" hidden>' + childrenHtml + '</div>';
+}}
+
+function toggleChildren(btn) {{
+  const box = btn.parentElement.nextElementSibling;
+  if (!box || !box.classList.contains('tchildren')) return;
+  box.hidden = !box.hidden;
+  btn.textContent = box.hidden ? '▸' : '▾';
+}}
+
+function renderCatalog(view, j, file) {{
+  if (view === 'sessions') {{
+    return j.groups.map(g => groupHeader('📁', g.name, g.sessions.length + ' Sessions', 1,
+      g.sessions.map(s => {{
+        const arr = '[' + s.files.map(p => "'" + p + "'").join(',') + ']';
+        const fn = s.files.length
+          ? 'restoreTreePaths(\\'zip\\', \\'' + file + '\\', ' + arr + ')'
+          : null;
+        return catalogRow('💬', s.title,
+          fmtDate(s.started) + ' · ' + s.messages + ' Nachrichten' +
+          (s.files.length ? '' : ' · liegt in der Gesamtdatenbank (Systemdaten)'),
+          fn, 2);
+      }}).join(''))).join('');
+  }}
+  if (view === 'skills') {{
+    return j.categories.map(c => groupHeader('📂', c.name, c.skills.length + ' Skills', 1,
+      c.skills.map(s => catalogRow('🧩', s.name, s.desc,
+        'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + s.path + '\\')', 2)).join(''))).join('');
+  }}
+  if (view === 'plugins') {{
+    return j.plugins.map(p => catalogRow('🔌', p.name, p.desc,
+      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + p.path + '\\')', 1)).join('');
+  }}
+  if (view === 'cron') {{
+    return j.jobs.map(jj => catalogRow(jj.enabled ? '⏰' : '⏸️', jj.name,
+      (jj.when ? jj.when + ' · ' : '') + jj.desc,
+      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'cron/\\')', 1)).join('');
+  }}
+  if (view === 'systemdaten') {{
+    return j.items.map(it => catalogRow('⚙️', it.name, it.desc,
+      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + it.path + '\\')', 1)).join('');
+  }}
+  return '<div class="empty">Unbekannte Ansicht.</div>';
 }}
 
 async function loadChildren(kind, key, prefix) {{
@@ -1421,7 +1516,7 @@ function treeNodeHtml(kind, key, n, depth) {{
       : '<span class="chev-spacer"></span>') +
     '<input type="checkbox" value="' + n.path + '" ' + (sel.has(n.path) ? 'checked' : '') + ' onchange="toggleSel(this)">' +
     '<span class="icon">' + icon + '</span>' +
-    '<span class="tname">' + n.name + '</span>' +
+    '<span class="tname">' + friendlyName(n) + '</span>' +
     '<span class="tmeta">' + meta + '</span>' +
     '<button class="btn small" onclick="restoreTreePath(\\'' + kind + '\\', \\'' + key + '\\', \\'' + n.path + '\\')">↺</button>' +
     '</div>' + (n.kind === 'dir' ? '<div class="tchildren" hidden></div>' : '');
@@ -1483,6 +1578,194 @@ async function restoreTreeSelection(kind, key) {{
 </body>
 </html>
 """
+
+
+def zip_text(zip_path, entry, limit=300000):
+    try:
+        out = subprocess.run(["unzip", "-p", zip_path, entry],
+                             capture_output=True, text=True, timeout=30)
+        if out.returncode != 0:
+            return None
+        return out.stdout[:limit]
+    except Exception:
+        return None
+
+
+def parse_kv_frontmatter(text):
+    """name:/description:-Zeilen aus YAML-Frontmatter oder einfacher YAML-Datei."""
+    if not text:
+        return {}
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end < 0:
+            return {}
+        body = text[3:end]
+    else:
+        body = "\n".join(text.splitlines()[:25])
+    fm = {}
+    for line in body.splitlines():
+        m = re.match(r"^([\w-]+):\s*(.+?)\s*$", line)
+        if m and m.group(1) in ("name", "display_name", "description"):
+            fm[m.group(1)] = m.group(2).strip().strip("\"'")
+    return fm
+
+
+def _session_key_from_dump(filename):
+    base = filename[len("sessions/request_dump_"):] if filename.startswith("sessions/request_dump_") else filename
+    first = base.split("_")[0]
+    return first
+
+
+def catalog_sessions(zip_path):
+    """Sessions mit echten Titeln + Projekt-Namen aus state.db / projects.db."""
+    import sqlite3
+    tmp = tempfile.mkdtemp(prefix="suite-catalog-")
+    try:
+        subprocess.run(["unzip", "-o", "-q", zip_path, "-d", tmp,
+                        "state.db", "projects.db"],
+                       capture_output=True, timeout=60)
+        projects = {}
+        try:
+            con = sqlite3.connect(os.path.join(tmp, "projects.db"))
+            for pid, name in con.execute("SELECT id, name FROM projects"):
+                projects[pid] = name
+        except Exception:
+            pass
+        rows = []
+        try:
+            con = sqlite3.connect(os.path.join(tmp, "state.db"))
+            for sid, title, pid, started, msgs in con.execute(
+                    "SELECT id, title, project_id, started_at, message_count "
+                    "FROM sessions ORDER BY started_at DESC"):
+                rows.append({"id": sid, "title": title or "Ohne Titel",
+                             "project_id": pid, "started": started,
+                             "messages": msgs or 0})
+        except Exception as exc:
+            return {"error": f"state.db nicht lesbar: {exc}"}
+        dumps = {}
+        _, entries, _ = zip_listing(zip_path)
+        for entry, _size in entries:
+            if entry.startswith("sessions/request_dump_") and entry.endswith(".json"):
+                dumps.setdefault(_session_key_from_dump(entry), []).append(entry)
+        groups = {}
+        for r in rows:
+            pname = projects.get(r["project_id"]) if r["project_id"] else None
+            key = pname or "Ohne Projekt"
+            files = dumps.get(r["id"], [])
+            groups.setdefault(key, []).append({
+                "title": r["title"], "started": r["started"],
+                "messages": r["messages"], "files": files})
+        out = []
+        for name, items in sorted(groups.items(), key=lambda kv: (kv[0] == "Ohne Projekt", kv[0])):
+            out.append({"name": name, "sessions": items})
+        return {"groups": out}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+SKILL_CATEGORY_NAMES = {
+    "apple": "Apple", "autonomous-ai-agents": "Autonome Agenten",
+    "creative": "Kreativ", "data-science": "Datenwissenschaft",
+    "devops": "DevOps", "email": "E-Mail", "github": "GitHub",
+    "media": "Medien", "mlops": "ML & Modelle",
+    "productivity": "Produktivität", "research": "Recherche",
+    "software-development": "Softwareentwicklung", "Allgemein": "Allgemein",
+}
+
+
+def catalog_skills(zip_path):
+    """Skills nach Kategorie-Ordner, mit Name + Beschreibung aus SKILL.md."""
+    cats = {}
+    _, entries, _ = zip_listing(zip_path)
+    for entry, _size in entries:
+        if not entry.startswith("skills/") or not entry.endswith("/SKILL.md"):
+            continue
+        parts = entry.split("/")
+        if len(parts) >= 4:
+            cat, skill = parts[1], parts[2]
+        else:
+            cat, skill = "Allgemein", parts[1]
+        if cat.startswith("."):
+            continue
+        fm = parse_kv_frontmatter(zip_text(zip_path, entry, limit=4000) or "")
+        cats.setdefault(cat, []).append({
+            "name": fm.get("name", skill), "desc": fm.get("description", ""),
+            "path": "/".join(parts[:-1]) + "/"})
+    return {"categories": [{"name": SKILL_CATEGORY_NAMES.get(k, k.replace("-", " ").capitalize()),
+                            "skills": sorted(v, key=lambda s: s["name"])}
+                           for k, v in sorted(cats.items())]}
+
+
+def catalog_plugins(zip_path):
+    """Plugins mit Anzeigename + Beschreibung aus plugin.yaml."""
+    _, entries, _ = zip_listing(zip_path)
+    dirs = sorted({e.split("/")[1] for e, _s in entries
+                   if e.startswith("plugins/") and len(e.split("/")) > 2
+                   and not e.startswith("plugins/.")})
+    out = []
+    for d in dirs:
+        fm = parse_kv_frontmatter(zip_text(zip_path, f"plugins/{d}/plugin.yaml", limit=4000) or "")
+        name = fm.get("display_name") or fm.get("name") or d.replace("-", " ").replace("_", " ").title()
+        out.append({"name": name, "desc": fm.get("description", ""), "path": f"plugins/{d}/"})
+    return {"plugins": out}
+
+
+def catalog_cron(zip_path):
+    """Geplante Aufgaben aus cron/jobs.json: Name, Zeitplan, Beschreibung."""
+    text = zip_text(zip_path, "cron/jobs.json", limit=200000)
+    if not text:
+        return {"error": "cron/jobs.json nicht gefunden"}
+    try:
+        jobs = json.loads(text).get("jobs", [])
+    except Exception as exc:
+        return {"error": f"jobs.json nicht lesbar: {exc}"}
+    out = []
+    for j in jobs:
+        sched = j.get("schedule") or {}
+        when = sched.get("display") or sched.get("expr") or ""
+        prompt = (j.get("prompt") or "").strip()
+        desc = prompt.split("\n")[0][:140] if prompt else ""
+        out.append({"name": j.get("name", j.get("id", "?")), "when": when,
+                    "desc": desc, "enabled": bool(j.get("enabled", True)),
+                    "path": "cron/"})
+    return {"jobs": out}
+
+
+SYSTEMDATEN = [
+    {"name": "Gesamtdatenbank", "desc": "Alle Gespräche, Verlauf und Einstellungen",
+     "path": "state.db"},
+    {"name": "Kanban-Boards", "desc": "Aufgaben-Boards und Notizen",
+     "path": "kanban.db"},
+    {"name": "Projekte-Register", "desc": "Projektliste und Zuordnungen",
+     "path": "projects.db"},
+    {"name": "Zwischenspeicher", "desc": "Kann bei Bedarf neu aufgebaut werden",
+     "path": "cache/"},
+    {"name": "Protokolle", "desc": "Technische Logdateien",
+     "path": "logs/"},
+    {"name": "Sicherheitskopien", "desc": "Automatische Sicherungen der Skills",
+     "path": ".curator_backups/"},
+    {"name": "Sperrdatei", "desc": "Wird automatisch neu erstellt",
+     "path": "auth.lock"},
+]
+
+
+def catalog_system(zip_path):
+    _, entries, _ = zip_listing(zip_path)
+    names = {name for name, _s in entries}
+
+    def present(path):
+        return path in names or any(n.startswith(path) for n in names)
+
+    return {"items": [dict(it) for it in SYSTEMDATEN if present(it["path"])]}
+
+
+CATALOG_VIEWS = {
+    "sessions": catalog_sessions,
+    "skills": catalog_skills,
+    "plugins": catalog_plugins,
+    "cron": catalog_cron,
+    "systemdaten": catalog_system,
+}
 
 
 def render_html():
