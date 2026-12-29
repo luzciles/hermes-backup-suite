@@ -426,6 +426,18 @@ def job_finish(ok):
         _job["running"] = False
         _job["done"] = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
         _job["ok"] = ok
+        lines = list(_job["lines"])
+        kind, target = _job.get("kind", "job"), _job.get("target", "")
+    try:
+        log_dir = os.path.join(HOME, ".backup-suite-logs")
+        os.makedirs(log_dir, exist_ok=True)
+        stamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
+        safe = re.sub(r"[^A-Za-z0-9_-]", "_", str(target))[:60] or "job"
+        with open(os.path.join(log_dir, f"{stamp}-{safe}.log"), "w") as fh:
+            fh.write(f"# {kind} — {target} — {datetime.now().isoformat()}\n")
+            fh.write("\n".join(lines) + "\n")
+    except Exception:
+        pass
 
 
 def safety_snapshot(dry_run=False):
@@ -507,8 +519,75 @@ def restore_sync_category(key, dry_run=False):
     return ok
 
 
+def _flatpak_installed(app_id):
+    try:
+        return subprocess.run(["flatpak", "info", app_id],
+                              capture_output=True, timeout=15).returncode == 0
+    except Exception:
+        return False
+
+
+def _amethyst_installed():
+    return (_flatpak_installed("io.github.Amethyst.ModManager")
+            or os.path.isfile(os.path.join(HOME, "AppImages", "amethyst_mod_manager.appimage")))
+
+
+def _steam_installed():
+    return (_flatpak_installed("com.valvesoftware.Steam")
+            or os.path.isdir(os.path.join(HOME, ".local", "share", "Steam"))
+            or shutil.which("steam") is not None)
+
+
+def _mailcraft_installed():
+    return (shutil.which("mailcraft") is not None
+            or os.path.isdir(os.path.join(HOME, ".local", "share", "mailcraft")))
+
+
+# Sync-Ziel -> (Anzeigename, Prüf-Funktion, Install-Hinweis, hart?)
+SYNC_DEPS = {
+    "amethyst-config": ("Amethyst (Mod-Manager)", _amethyst_installed,
+                        "flatpak install -y io.github.Amethyst.ModManager  — oder AppImage aus Nextcloud/appimages/ nach ~/AppImages/ kopieren", True),
+    "amethyst-share": ("Amethyst (Mod-Manager)", _amethyst_installed,
+                       "flatpak install -y io.github.Amethyst.ModManager  — oder AppImage aus Nextcloud/appimages/ nach ~/AppImages/ kopieren", True),
+    "amethyst-flatpak": ("Amethyst (Mod-Manager)", _amethyst_installed,
+                         "flatpak install -y io.github.Amethyst.ModManager", True),
+    "games": ("Amethyst (Mod-Manager)", _amethyst_installed,
+              "flatpak install -y io.github.Amethyst.ModManager  — oder AppImage aus Nextcloud/appimages/ nach ~/AppImages/ kopieren", True),
+    "prism": ("Prism Launcher", lambda: _flatpak_installed("org.prismlauncher.PrismLauncher"),
+              "flatpak install -y org.prismlauncher.PrismLauncher", True),
+    "obsidian-vault": ("Obsidian", lambda: _flatpak_installed("md.obsidian.Obsidian"),
+                       "flatpak install -y md.obsidian.Obsidian", True),
+    "steam": ("Steam", _steam_installed,
+              "Steam installieren: flatpak install -y com.valvesoftware.Steam", False),
+    "mailcraft-files": ("Mailcraft", _mailcraft_installed,
+                        "Mailcraft installieren (siehe Wiederherstellung, Stufe 08)", False),
+    "mailcraft-share": ("Mailcraft", _mailcraft_installed,
+                        "Mailcraft installieren (siehe Wiederherstellung, Stufe 08)", False),
+    "flatpak-data": ("Flatpak", lambda: shutil.which("flatpak") is not None,
+                     "Flatpak installieren: dnf install -y flatpak", False),
+}
+
+
+def check_dependency(name, ok, hint, hard=True, dry_run=False):
+    """Abhängigkeit prüfen und ins Job-Log schreiben. Bei hartem Fehler und
+    echtem Lauf: False (Restore abbrechen)."""
+    if ok:
+        job_note(f"Prüfung: {name} — ✓ installiert")
+        return True
+    job_note(f"Prüfung: {name} — ❌ NICHT installiert")
+    job_note(f"  Installieren mit: {hint}")
+    if hard and not dry_run:
+        job_note(f"  ABBRUCH: {name} fehlt — Restore abgebrochen")
+        return False
+    return True
+
+
 def restore_sync_target(t, dry_run=False):
     job_note(f"— {t['name']}: {t['src']} → {t['dst']}")
+    dep = SYNC_DEPS.get(t["key"])
+    if dep:
+        if not check_dependency(dep[0], dep[1](), dep[2], dep[3], dry_run):
+            return False
     if t["flags"] == ["SPECIAL"]:
         return restore_flatpak_data(dry_run)
     if not os.path.isdir(t["src"]):
@@ -670,6 +749,11 @@ def copy_selected(stage, kind, selected, dry_run=False):
 def restore_zip_files(path, kind, selected, dry_run=False):
     """Nur die ausgewählten Einträge eines ZIPs wiederherstellen."""
     job_note(f"Backup gefunden: {os.path.basename(path)}")
+    if kind == "hermes" and not check_dependency(
+            "Hermes",
+            shutil.which("hermes") is not None and os.path.isdir(os.path.join(HOME, ".hermes")),
+            "Hermes installieren (siehe Wiederherstellung, Stufen 01–02)", True, dry_run):
+        return False
     job_note(f"— {kind}-ZIP (Auswahl): {len(selected)} Einträge")
     job_note(f"Gesamt: {len(selected)} Einträge")
     job_note("Daten werden kopiert …")
@@ -1662,7 +1746,7 @@ function catalogRow(icon, name, desc, restoreFn, depth, check) {{
     '</div>';
 }}
 
-function groupHeader(icon, name, count, depth, childrenHtml, groupCheck) {{
+function groupHeader(icon, name, count, depth, childrenHtml, groupCheck, desc) {{
   const cb = groupCheck
     ? '<input type="checkbox" onchange="' + groupCheck + '">'
     : '';
@@ -1670,6 +1754,7 @@ function groupHeader(icon, name, count, depth, childrenHtml, groupCheck) {{
     '<button class="chev" onclick="toggleChildren(this)">▸</button>' + cb +
     '<span class="icon">' + icon + '</span><span class="tname">' + name + '</span>' +
     '<span class="tmeta">' + count + '</span></div>' +
+    (desc ? '<div class="cdesc" style="padding-left:' + (depth * 20 + 24) + 'px">' + desc + '</div>' : '') +
     '<div class="tchildren" hidden>' + childrenHtml + '</div>';
 }}
 
@@ -1717,7 +1802,7 @@ function renderCatalog(view, j, file) {{
       c.skills.map(s => catalogRow('🧩', s.name, s.desc,
         'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + s.path + '\\')', 2,
         {{ value: s.path, onchange: 'toggleSel(this)' }})).join(''),
-      'toggleGroupSel(this, ' + JSON.stringify(c.skills.map(s => s.path)) + ')')).join('') +
+      'toggleGroupSel(this, ' + JSON.stringify(c.skills.map(s => s.path)) + ')', c.desc)).join('') +
       catalogFooter(file);
   }}
   if (view === 'plugins') {{
@@ -2036,6 +2121,26 @@ SKILL_CATEGORY_NAMES = {
     "software-development": "Softwareentwicklung", "Allgemein": "Allgemein",
 }
 
+SKILL_CATEGORY_DESCS = {
+    "Allgemein": "Allzweck-Skills ohne festes Themengebiet",
+    "Apple": "Apple-Produkte: iMessage, Erinnerungen, Notizen, Find My",
+    "Autonome Agenten": "Andere KI-Agenten steuern (Claude Code, Codex, OpenCode)",
+    "Kreativ": "Design, Bilder, Musik, Diagramme & kreative Medien",
+    "Datenwissenschaft": "Datenanalyse, Statistiken & wissenschaftliche Arbeit",
+    "DevOps": "Server, Updates, Pakete & System-Administration",
+    "E-Mail": "Posteingang, E-Mail-Programme & Triage",
+    "GitHub": "Repos, Issues, Pull Requests & Code-Reviews",
+    "Medien": "Audio, Video, GIFs & YouTube-Inhalte",
+    "ML & Modelle": "Lokale LLMs, Inferenz-Server & Modell-Benchmarks",
+    "Note taking": "Notizen erstellen, suchen & pflegen",
+    "Produktivität": "Dokumente, Tabellen, Kalender, Aufgaben & Office",
+    "Recherche": "Web-Recherche, Quellen prüfen & Wissensdatenbanken",
+    "Smart home": "Home Assistant, Hue, ESPHome & Smart-Home-Geräte",
+    "Social media": "X/Twitter, Yuanbao & soziale Netzwerke",
+    "Softwareentwicklung": "Code schreiben, testen, debuggen & reviewen",
+    "Web": "Webseiten, Browser-Automatisierung & QA",
+}
+
 
 def catalog_skills(zip_path):
     """Skills nach Kategorie-Ordner, mit Name + Beschreibung aus SKILL.md."""
@@ -2056,6 +2161,7 @@ def catalog_skills(zip_path):
             "name": fm.get("name", skill), "desc": fm.get("description", ""),
             "path": "/".join(parts[:-1]) + "/"})
     return {"categories": [{"name": SKILL_CATEGORY_NAMES.get(k, k.replace("-", " ").capitalize()),
+                            "desc": SKILL_CATEGORY_DESCS.get(SKILL_CATEGORY_NAMES.get(k, k.replace("-", " ").capitalize()), ""),
                             "skills": sorted(v, key=lambda s: s["name"])}
                            for k, v in sorted(cats.items())]}
 
