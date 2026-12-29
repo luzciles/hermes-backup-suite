@@ -641,6 +641,9 @@ def restore_flatpak_data(dry_run=False):
 def restore_sync_subdirs(t, subdirs, dry_run=False):
     """Nur die ausgewählten Unterordner eines Sync-Ziels zurückspielen."""
     job_note(f"— {t['name']} (nur Unterordner): {t['src']} → {t['dst']}")
+    dep = SYNC_DEPS.get(t["key"])
+    if dep and not check_dependency(dep[0], dep[1](), dep[2], dep[3], dry_run):
+        return False
     if t["flags"] == ["SPECIAL"]:
         ok = True
         for sub in subdirs:
