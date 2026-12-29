@@ -382,13 +382,20 @@ def job_note(msg):
     _append_line(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
 
 
-def run_cmd_stream(cmd, dry_run=False):
+def run_cmd_stream(cmd, dry_run=False, stdin_data=None):
     if dry_run:
         job_note(f"DRY-RUN: würde ausführen: {' '.join(cmd)}")
         return 0
     job_note("» " + " ".join(cmd))
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin_data else None,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, bufsize=1)
+    if stdin_data and proc.stdin is not None:
+        try:
+            proc.stdin.write(stdin_data + "\n")
+            proc.stdin.close()
+        except Exception:
+            pass
     if proc.stdout is not None:
         buf = ""
         while True:
@@ -749,14 +756,21 @@ def restore_tencentdb(zip_path, dry_run=False):
                              ["tdai-gateway.yaml", "memorycore-local/"], dry_run)
 
 
-def install_package(kind, name, dry_run=False):
+def install_package(kind, name, dry_run=False, sudo_password=None):
     """Einzelnes Programm nachinstallieren (aus der Liste im System-Backup)."""
     if kind == "flatpak":
         job_note(f"Installiere Flatpak: {name}")
         return run_cmd_stream(["flatpak", "install", "-y", name], dry_run) == 0
     if kind == "dnf":
-        job_note(f"Installiere Paket: {name}")
-        return run_cmd_stream(["dnf", "install", "-y", name], dry_run) == 0
+        job_note(f"Installiere Paket (Root): {name}")
+        if dry_run:
+            job_note(f"DRY-RUN: würde ausführen: sudo -S -p '' dnf install -y {name}")
+            return True
+        if not sudo_password:
+            job_note("FEHLER: Root-Passwort fehlt — Installation abgebrochen")
+            return False
+        return run_cmd_stream(["sudo", "-S", "-p", "", "dnf", "install", "-y", name],
+                              dry_run, stdin_data=sudo_password) == 0
     job_note(f"Unbekannter Install-Typ: {kind}")
     return False
 
@@ -1038,11 +1052,14 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/install-package":
             kind = str(payload.get("kind", ""))
             name = str(payload.get("name", ""))
+            sudo_password = payload.get("sudo_password")
             if kind not in ("flatpak", "dnf") or not re.match(r"^[\w.\-:@]+$", name):
                 self._json(400, {"error": "Ungültiges Paket"})
                 return
             self._start_job("Programm installieren", name,
-                            lambda d: install_package(kind, name, d), dry_run)
+                            lambda d: install_package(kind, name, d,
+                                                      sudo_password if isinstance(sudo_password, str) else None),
+                            dry_run)
         elif route == "/api/restore-program":
             key = str(payload.get("program", ""))
             if key not in PROGRAM_BY_KEY:
@@ -1132,6 +1149,21 @@ PAGE_TEMPLATE = """<!doctype html>
   .tchildren {{ margin-left: 4px; }}
   .cdesc {{ color: #9aa0a6; font-size: 12px; margin-top: 1px; overflow-wrap: anywhere; }}
   .treefoot {{ padding: 8px 6px 2px; }}
+  #statusbar {{ display: flex; align-items: center; gap: 8px; margin-left: auto;
+               background: #000; border: 1px solid #2a2a2a; border-radius: 10px;
+               padding: 6px 10px; font-size: 12px; min-width: 0; }}
+  #sb-text {{ color: #d4d4d4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }}
+  #sb-bar-wrap {{ width: 140px; height: 8px; background: #1a1a1a; border-radius: 4px; overflow: hidden; flex-shrink: 0; }}
+  #sb-bar {{ height: 100%; width: 0%; background: #7c4dff; transition: width .3s; }}
+  #sb-error {{ color: #ff6b6b; font-weight: 600; white-space: nowrap; }}
+  #sudo-modal {{ position: fixed; inset: 0; background: rgba(0,0,0,.75); display: flex;
+                align-items: center; justify-content: center; z-index: 50; }}
+  #sudo-modal[hidden] {{ display: none; }}
+  .modal-box {{ background: #000; border: 1px solid #444; border-radius: 12px;
+                padding: 20px; width: 360px; max-width: 90vw; }}
+  .modal-box input {{ width: 100%; box-sizing: border-box; margin: 10px 0; padding: 8px;
+                      background: #111; color: #fff; border: 1px solid #444; border-radius: 8px; }}
+  .modal-actions {{ display: flex; gap: 8px; justify-content: flex-end; }}
   #jobsec pre {{ background: #000; border: 1px solid #2a2a2a;
                 border-radius: 10px; padding: 14px; font-size: 12px;
                 line-height: 1.5; max-height: 420px; overflow-y: auto;
@@ -1158,6 +1190,20 @@ PAGE_TEMPLATE = """<!doctype html>
   <button class="btn primary" onclick="startJob('/api/check', {{}})">🔍 Prüfen</button>
   <button class="btn danger" onclick="startJob('/api/restore-all', {{dry_run: dryRun()}})">↺ Alles wiederherstellen</button>
   <label><input type="checkbox" id="dryrun"> Trockenlauf (nur anzeigen)</label>
+  <div id="statusbar"><span id="sb-icon">🟢</span><span id="sb-text">Bereit</span><div id="sb-bar-wrap"><div id="sb-bar"></div></div><span id="sb-error"></span></div>
+</div>
+
+<div id="sudo-modal" hidden>
+  <div class="modal-box">
+    <h3>🔐 Root-Passwort</h3>
+    <p id="sudo-desc">Dieses Paket braucht Root-Rechte.</p>
+    <input type="password" id="sudo-input" placeholder="Passwort" autocomplete="off">
+    <div class="modal-actions">
+      <button class="btn" onclick="closeSudoModal()">Abbrechen</button>
+      <button class="btn primary" onclick="confirmSudo()">Installieren</button>
+    </div>
+    <p class="cdesc">Wird nur für diese eine Installation verwendet und nicht gespeichert.</p>
+  </div>
 </div>
 
 <div id="detail" hidden></div>
@@ -1182,6 +1228,73 @@ PAGE_TEMPLATE = """<!doctype html>
 let timer = null;
 const $ = (id) => document.getElementById(id);
 function dryRun() {{ return $("dryrun").checked; }}
+
+async function statusPoll() {{
+  let j;
+  try {{ j = await (await fetch("/api/job")).json(); }} catch (e) {{ return; }}
+  const lines = j.lines || [];
+  let pct = null;
+  for (let i = lines.length - 1; i >= 0; i--) {{
+    const m = lines[i].match(/(\d+)%\s+([\d.]+\s*[KMGT]?B\/s)/);
+    if (m) {{ pct = parseInt(m[1], 10); break; }}
+  }}
+  if (pct === null) {{
+    const total = lines.find(l => l.startsWith("Gesamt:"));
+    if (total) {{
+      const n = parseInt(total.match(/Gesamt:\s*(\d+)/)[1], 10);
+      const done = lines.filter(l => l.startsWith("inflating:")).length;
+      if (n > 0) pct = Math.min(100, Math.round(done / n * 100));
+    }}
+  }}
+  $("sb-bar").style.width = (pct === null ? 0 : pct) + "%";
+  if (j.running) {{
+    let step = "";
+    for (let i = lines.length - 1; i >= 0; i--) {{
+      if (lines[i].startsWith("» ") || lines[i].startsWith("  ") || /%/.test(lines[i])) continue;
+      if (lines[i] && !lines[i].startsWith("DRY-RUN")) {{ step = lines[i]; break; }}
+    }}
+    $("sb-icon").textContent = "🟡";
+    $("sb-text").textContent = (j.kind || "läuft…") + (step ? " · " + step.replace(/^\[[^\]]+\]\s*/, "") : "");
+    $("sb-error").textContent = "";
+  }} else if (j.done && j.ok === true) {{
+    $("sb-icon").textContent = "🟢";
+    $("sb-text").textContent = (j.kind || "Job") + " — fertig ✓ (" + j.done + ")";
+    $("sb-error").textContent = "";
+  }} else if (j.done && j.ok === false) {{
+    $("sb-icon").textContent = "🔴";
+    $("sb-text").textContent = (j.kind || "Job") + " — Fehler";
+    $("sb-error").textContent = "Fehler! Details im Job-Panel unten";
+  }} else {{
+    $("sb-icon").textContent = "🟢";
+    $("sb-text").textContent = "Bereit";
+    $("sb-error").textContent = "";
+  }}
+}}
+setInterval(statusPoll, 2000);
+statusPoll();
+
+let pendingInstall = null;
+function installPackage(kind, name) {{
+  if (kind === 'dnf' && !dryRun()) {{
+    pendingInstall = {{ kind, name }};
+    $("sudo-desc").textContent = '„' + name + '" braucht Root-Rechte. Bitte Passwort eingeben:';
+    $("sudo-input").value = "";
+    $("sudo-modal").hidden = false;
+    setTimeout(() => $("sudo-input").focus(), 50);
+    return;
+  }}
+  startJob('/api/install-package', {{ kind, name, dry_run: dryRun() }});
+}}
+function closeSudoModal() {{ $("sudo-modal").hidden = true; pendingInstall = null; }}
+function confirmSudo() {{
+  if (!pendingInstall) return;
+  const pw = $("sudo-input").value;
+  const p = pendingInstall;
+  $("sudo-modal").hidden = true;
+  pendingInstall = null;
+  if (!pw) {{ alert("Kein Passwort eingegeben."); return; }}
+  startJob('/api/install-package', {{ kind: p.kind, name: p.name, dry_run: false, sudo_password: pw }});
+}}
 
 async function startJob(url, payload) {{
   $("jobsec").hidden = false;
@@ -1526,12 +1639,12 @@ function catalogRow(icon, name, desc, restoreFn, depth, check) {{
 function groupHeader(icon, name, count, depth, childrenHtml, groupCheck) {{
   const cb = groupCheck
     ? '<input type="checkbox" onchange="' + groupCheck + '">'
-    : '<button class="chev" onclick="toggleChildren(this)">▸</button>';
+    : '';
   return '<div class="tnode" style="padding-left:' + (depth * 20) + 'px">' +
-    cb +
+    '<button class="chev" onclick="toggleChildren(this)">▸</button>' + cb +
     '<span class="icon">' + icon + '</span><span class="tname">' + name + '</span>' +
     '<span class="tmeta">' + count + '</span></div>' +
-    '<div class="tchildren"' + (groupCheck ? '' : ' hidden') + '>' + childrenHtml + '</div>';
+    '<div class="tchildren" hidden>' + childrenHtml + '</div>';
 }}
 
 function toggleChildren(btn) {{
@@ -1612,11 +1725,11 @@ function renderCatalog(view, j, file) {{
   if (view === 'listen') {{
     return groupHeader('📦', 'Flatpak-Programme', j.flatpaks.length + ' Apps', 1,
         j.flatpaks.map(p => catalogRow('📦', p.name, p.id + (p.version ? ' · ' + p.version : ''),
-          'startJob(\\'/api/install-package\\', {{kind: \\'flatpak\\', name: \\'' + p.id + '\\', dry_run: dryRun()}})', 2)).join(''),
+          'installPackage(\\'flatpak\\', \\'' + p.id + '\\')', 2)).join(''),
         null) +
       groupHeader('🖥️', 'System-Pakete (dnf)', j.dnf.length + ' Pakete', 1,
         j.dnf.map(p => catalogRow('📦', p.name, '',
-          'startJob(\\'/api/install-package\\', {{kind: \\'dnf\\', name: \\'' + p.name + '\\', dry_run: dryRun()}})', 2)).join(''),
+          'installPackage(\\'dnf\\', \\'' + p.name + '\\')', 2)).join(''),
         null);
   }}
   if (['desktop', 'dienste', 'zugang', 'browser', 'obsidian'].includes(view)) {{
@@ -1799,10 +1912,23 @@ def parse_kv_frontmatter(text):
     else:
         body = "\n".join(text.splitlines()[:25])
     fm = {}
-    for line in body.splitlines():
-        m = re.match(r"^([\w-]+):\s*(.+?)\s*$", line)
+    lines = body.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"^([\w-]+):\s*(.*?)\s*$", line)
         if m and m.group(1) in ("name", "display_name", "description"):
-            fm[m.group(1)] = m.group(2).strip().strip("\"'")
+            key, val = m.group(1), m.group(2)
+            if val in (">", ">-", "|", "|-"):
+                parts = []
+                i += 1
+                while i < len(lines) and (lines[i].startswith(" ") or lines[i].startswith("\t")):
+                    parts.append(lines[i].strip())
+                    i += 1
+                fm[key] = " ".join(parts) if val.startswith(">") else "\n".join(parts)
+                continue
+            fm[key] = val.strip().strip("\"'")
+        i += 1
     return fm
 
 
@@ -1904,6 +2030,14 @@ def catalog_skills(zip_path):
                            for k, v in sorted(cats.items())]}
 
 
+FRIENDLY_PLUGINS = {
+    "hermes-mobile-app-connector": "Verbindet die Hermes-Mobile-App mit diesem PC",
+    "homeassistant": "Steuert Home Assistant — Geräte, Automationen & Sensoren",
+    "qqbot": "Chat-Bot für QQ",
+    "weixin": "Chat-Bot für WeChat (微信)",
+}
+
+
 def catalog_plugins(zip_path):
     """Plugins mit Anzeigename + Beschreibung aus plugin.yaml."""
     _, entries, _ = zip_listing(zip_path)
@@ -1914,7 +2048,10 @@ def catalog_plugins(zip_path):
     for d in dirs:
         fm = parse_kv_frontmatter(zip_text(zip_path, f"plugins/{d}/plugin.yaml", limit=4000) or "")
         name = fm.get("display_name") or fm.get("name") or d.replace("-", " ").replace("_", " ").title()
-        out.append({"name": name, "desc": fm.get("description", ""), "path": f"plugins/{d}/"})
+        desc = fm.get("description", "")
+        if not desc or len(desc) < 12:
+            desc = FRIENDLY_PLUGINS.get(d, desc)
+        out.append({"name": name, "desc": desc, "path": f"plugins/{d}/"})
     return {"plugins": out}
 
 
