@@ -309,7 +309,7 @@ def zip_listing(path):
 # aufklappbarer Unterordner (ohne expand = Bündel aus mehreren Pfaden).
 ZIP_CATEGORIES = {
     "hermes": [
-        {"icon": "🧠", "title": "Erinnerungen", "desc": "TencentDB — Erinnerungen & Verlauf",
+        {"icon": "🧠", "title": "Erinnerungen", "desc": "TencentDB — Erinnerungen & Verlauf · Speicher-Gateway & Code-Patches sind im System-Backup",
          "paths": ["tencentdb/"], "expand": "tencentdb/"},
         {"icon": "💬", "title": "Sessions", "desc": "Gesprächsverlauf nach Projekt",
          "paths": ["sessions/"], "catalog": "sessions"},
@@ -328,20 +328,20 @@ ZIP_CATEGORIES = {
          "paths": ["hermes-webui/"], "expand": "hermes-webui/"},
     ],
     "system": [
+        {"icon": "🧠", "title": "TencentDB (Speicher)", "desc": "Speicher-Gateway & Code-Patches — gehört zu den Erinnerungen, damit der Speicher wieder läuft",
+         "paths": ["memorycore-local/", "tdai-gateway.yaml"]},
         {"icon": "🔑", "title": "Zugangsdaten", "desc": "SSH-Schlüssel & Geheimnisse — ohne diese kein GitHub-Zugang",
-         "paths": ["ssh/", "secrets/"]},
+         "paths": ["ssh/", "secrets/"], "catalog": "zugang"},
         {"icon": "⚙️", "title": "Dienste & Skripte", "desc": "Startprogramme, Timer & eigene Skripte — steuern alle Hintergrunddienste",
-         "paths": ["systemd-user/", "scripts/", "local-bin/"]},
-        {"icon": "🖥️", "title": "Desktop & Config", "desc": "KDE-Einstellungen, Nextcloud-Client & Startmenü-Einträge",
-         "paths": ["kde/", "nextcloud-client/", "configs/", "applications/"]},
-        {"icon": "📋", "title": "Listen & Gateway", "desc": "Flatpak-/DNF-Listen & Speicher-Gateway-Config — zum Nachinstallieren",
-         "paths": ["flatpak-list.txt", "dnf-userinstalled.txt", "tdai-gateway.yaml"]},
-        {"icon": "🗄️", "title": "MemoryCore-Patches", "desc": "Kleine Korrekturen am Speicher-Code — ohne sie startet der Speicher nicht",
-         "paths": ["memorycore-local/"]},
+         "paths": ["systemd-user/", "scripts/", "local-bin/"], "catalog": "dienste"},
+        {"icon": "🖥️", "title": "Desktop & Config", "desc": "Startmenü-Einträge, KDE-Einstellungen & App-Configs",
+         "paths": ["kde/", "nextcloud-client/", "configs/", "applications/"], "catalog": "desktop"},
+        {"icon": "📋", "title": "Installierte Programme (Listen)", "desc": "Alle installierten Flatpaks & System-Pakete — einzeln nachinstallieren",
+         "paths": ["flatpak-list.txt", "dnf-userinstalled.txt"], "catalog": "listen"},
         {"icon": "🌐", "title": "Browser", "desc": "Firefox-Profile & Schlüsseldateien",
-         "paths": ["browser/"]},
+         "paths": ["browser/"], "catalog": "browser"},
         {"icon": "📝", "title": "Obsidian", "desc": "App-Einstellungen & Addons",
-         "paths": ["obsidian/"]},
+         "paths": ["obsidian/"], "catalog": "obsidian"},
     ],
 }
 
@@ -732,6 +732,18 @@ def run_restore_all(dry_run=False):
 
 # ---------- Wiederherstellung: Programme ----------
 
+def install_package(kind, name, dry_run=False):
+    """Einzelnes Programm nachinstallieren (aus der Liste im System-Backup)."""
+    if kind == "flatpak":
+        job_note(f"Installiere Flatpak: {name}")
+        return run_cmd_stream(["flatpak", "install", "-y", name], dry_run) == 0
+    if kind == "dnf":
+        job_note(f"Installiere Paket: {name}")
+        return run_cmd_stream(["dnf", "install", "-y", name], dry_run) == 0
+    job_note(f"Unbekannter Install-Typ: {kind}")
+    return False
+
+
 def restore_program(key, dry_run=False):
     job_note(f"— Programm: {key}")
     if key == "ktquant":
@@ -999,6 +1011,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._start_job("Restore (Auswahl)", t["name"],
                             lambda d: restore_sync_subdirs(t, subdirs, d), dry_run)
+        elif route == "/api/install-package":
+            kind = str(payload.get("kind", ""))
+            name = str(payload.get("name", ""))
+            if kind not in ("flatpak", "dnf") or not re.match(r"^[\w.\-:@]+$", name):
+                self._json(400, {"error": "Ungültiges Paket"})
+                return
+            self._start_job("Programm installieren", name,
+                            lambda d: install_package(kind, name, d), dry_run)
         elif route == "/api/restore-program":
             key = str(payload.get("program", ""))
             if key not in PROGRAM_BY_KEY:
@@ -1466,21 +1486,28 @@ function fmtDate(ts) {{
   return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear();
 }}
 
-function catalogRow(icon, name, desc, restoreFn, depth) {{
+function catalogRow(icon, name, desc, restoreFn, depth, check) {{
+  const cb = check
+    ? '<input type="checkbox" ' + (check.value && sel.has(check.value) ? 'checked' : '') +
+      ' onchange="' + check.onchange + '">'
+    : '<span class="chev-spacer"></span>';
   return '<div class="tnode" style="padding-left:' + (depth * 20) + 'px; align-items:flex-start">' +
-    '<span class="chev-spacer"></span><span class="icon">' + icon + '</span>' +
+    cb + '<span class="icon">' + icon + '</span>' +
     '<div style="flex:1; min-width:0"><div class="tname">' + name + '</div>' +
     (desc ? '<div class="cdesc">' + desc + '</div>' : '') + '</div>' +
     (restoreFn ? '<button class="btn small" onclick="' + restoreFn + '">↺</button>' : '') +
     '</div>';
 }}
 
-function groupHeader(icon, name, count, depth, childrenHtml) {{
+function groupHeader(icon, name, count, depth, childrenHtml, groupCheck) {{
+  const cb = groupCheck
+    ? '<input type="checkbox" onchange="' + groupCheck + '">'
+    : '<button class="chev" onclick="toggleChildren(this)">▸</button>';
   return '<div class="tnode" style="padding-left:' + (depth * 20) + 'px">' +
-    '<button class="chev" onclick="toggleChildren(this)">▸</button>' +
+    cb +
     '<span class="icon">' + icon + '</span><span class="tname">' + name + '</span>' +
     '<span class="tmeta">' + count + '</span></div>' +
-    '<div class="tchildren" hidden>' + childrenHtml + '</div>';
+    '<div class="tchildren"' + (groupCheck ? '' : ' hidden') + '>' + childrenHtml + '</div>';
 }}
 
 function toggleChildren(btn) {{
@@ -1488,6 +1515,22 @@ function toggleChildren(btn) {{
   if (!box || !box.classList.contains('tchildren')) return;
   box.hidden = !box.hidden;
   btn.textContent = box.hidden ? '▸' : '▾';
+}}
+
+function toggleGroupSel(cb, values) {{
+  for (const v of values) {{ if (cb.checked) sel.add(v); else sel.delete(v); }}
+  const box = cb.parentElement.nextElementSibling;
+  if (box) {{
+    box.querySelectorAll('input[type=checkbox]').forEach(i => {{ i.checked = cb.checked; }});
+  }}
+}}
+
+function toggleFilesSel(cb, files) {{
+  for (const f of files) {{ if (cb.checked) sel.add(f); else sel.delete(f); }}
+}}
+
+function catalogFooter(file) {{
+  return '<div class="treefoot"><button class="btn danger" onclick="restoreTreePaths(\\'zip\\', \\'' + file + '\\', [...sel])">Ausgewählte wiederherstellen</button></div>';
 }}
 
 function renderCatalog(view, j, file) {{
@@ -1498,29 +1541,55 @@ function renderCatalog(view, j, file) {{
         const fn = s.files.length
           ? 'restoreTreePaths(\\'zip\\', \\'' + file + '\\', ' + arr + ')'
           : null;
+        const check = s.files.length
+          ? {{ value: s.files[0], onchange: 'toggleFilesSel(this, ' + arr + ')' }}
+          : null;
         return catalogRow('💬', s.title,
           fmtDate(s.started) + ' · ' + s.messages + ' Nachrichten' +
           (s.files.length ? '' : ' · liegt in der Gesamtdatenbank (Systemdaten)'),
-          fn, 2);
-      }}).join(''))).join('');
+          fn, 2, check);
+      }}).join(''),
+      'toggleGroupSel(this, ' + JSON.stringify(g.sessions.flatMap(s => s.files)) + ')')).join('') +
+      catalogFooter(file);
   }}
   if (view === 'skills') {{
     return j.categories.map(c => groupHeader('📂', c.name, c.skills.length + ' Skills', 1,
       c.skills.map(s => catalogRow('🧩', s.name, s.desc,
-        'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + s.path + '\\')', 2)).join(''))).join('');
+        'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + s.path + '\\')', 2,
+        {{ value: s.path, onchange: 'toggleSel(this)' }})).join(''),
+      'toggleGroupSel(this, ' + JSON.stringify(c.skills.map(s => s.path)) + ')')).join('') +
+      catalogFooter(file);
   }}
   if (view === 'plugins') {{
     return j.plugins.map(p => catalogRow('🔌', p.name, p.desc,
-      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + p.path + '\\')', 1)).join('');
+      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + p.path + '\\')', 1,
+      {{ value: p.path, onchange: 'toggleSel(this)' }})).join('') + catalogFooter(file);
   }}
   if (view === 'cron') {{
     return j.jobs.map(jj => catalogRow(jj.enabled ? '⏰' : '⏸️', jj.name,
       (jj.when ? jj.when + ' · ' : '') + jj.desc,
-      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'cron/\\')', 1)).join('');
+      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'cron/\\')', 1,
+      {{ value: 'cron/', onchange: 'toggleSel(this)' }})).join('') + catalogFooter(file);
   }}
   if (view === 'systemdaten') {{
     return j.items.map(it => catalogRow('⚙️', it.name, it.desc,
-      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + it.path + '\\')', 1)).join('');
+      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + it.path + '\\')', 1,
+      {{ value: it.path, onchange: 'toggleSel(this)' }})).join('') + catalogFooter(file);
+  }}
+  if (view === 'listen') {{
+    return groupHeader('📦', 'Flatpak-Programme', j.flatpaks.length + ' Apps', 1,
+        j.flatpaks.map(p => catalogRow('📦', p.name, p.id + (p.version ? ' · ' + p.version : ''),
+          'startJob(\\'/api/install-package\\', {{kind: \\'flatpak\\', name: \\'' + p.id + '\\', dry_run: dryRun()}})', 2)).join(''),
+        null) +
+      groupHeader('🖥️', 'System-Pakete (dnf)', j.dnf.length + ' Pakete', 1,
+        j.dnf.map(p => catalogRow('📦', p.name, '',
+          'startJob(\\'/api/install-package\\', {{kind: \\'dnf\\', name: \\'' + p.name + '\\', dry_run: dryRun()}})', 2)).join(''),
+        null);
+  }}
+  if (['desktop', 'dienste', 'zugang', 'browser', 'obsidian'].includes(view)) {{
+    return j.items.map(it => catalogRow('📄', it.name, it.desc,
+      'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + it.path + '\\')', 1,
+      {{ value: it.path, onchange: 'toggleSel(this)' }})).join('') + catalogFooter(file);
   }}
   return '<div class="empty">Unbekannte Ansicht.</div>';
 }}
@@ -1710,7 +1779,9 @@ def _session_key_from_dump(filename):
 
 
 def catalog_sessions(zip_path):
-    """Sessions mit echten Titeln + Projekt-Namen aus state.db / projects.db."""
+    """Sessions mit echten Titeln + Projekt-Namen aus state.db / projects.db.
+    Projekt-Zuordnung wie in der Desktop-App: project_id, sonst cwd-Prefix
+    gegen primary_path der Projekte (längster Treffer gewinnt)."""
     import sqlite3
     tmp = tempfile.mkdtemp(prefix="suite-catalog-")
     try:
@@ -1718,21 +1789,26 @@ def catalog_sessions(zip_path):
                         "state.db", "projects.db"],
                        capture_output=True, timeout=60)
         projects = {}
+        prefixes = []
         try:
             con = sqlite3.connect(os.path.join(tmp, "projects.db"))
-            for pid, name in con.execute("SELECT id, name FROM projects"):
+            for pid, name, primary in con.execute(
+                    "SELECT id, name, primary_path FROM projects"):
                 projects[pid] = name
+                if primary:
+                    prefixes.append((primary.rstrip("/") + "/", name))
         except Exception:
             pass
+        prefixes.sort(key=lambda t: -len(t[0]))
         rows = []
         try:
             con = sqlite3.connect(os.path.join(tmp, "state.db"))
-            for sid, title, pid, started, msgs in con.execute(
-                    "SELECT id, title, project_id, started_at, message_count "
+            for sid, title, pid, started, msgs, cwd in con.execute(
+                    "SELECT id, title, project_id, started_at, message_count, cwd "
                     "FROM sessions ORDER BY started_at DESC"):
                 rows.append({"id": sid, "title": title or "Ohne Titel",
                              "project_id": pid, "started": started,
-                             "messages": msgs or 0})
+                             "messages": msgs or 0, "cwd": cwd or ""})
         except Exception as exc:
             return {"error": f"state.db nicht lesbar: {exc}"}
         dumps = {}
@@ -1743,6 +1819,11 @@ def catalog_sessions(zip_path):
         groups = {}
         for r in rows:
             pname = projects.get(r["project_id"]) if r["project_id"] else None
+            if not pname and r["cwd"]:
+                for prefix, name in prefixes:
+                    if r["cwd"] == prefix.rstrip("/") or r["cwd"].startswith(prefix):
+                        pname = name
+                        break
             key = pname or "Ohne Projekt"
             files = dumps.get(r["id"], [])
             groups.setdefault(key, []).append({
@@ -1852,12 +1933,94 @@ def catalog_system(zip_path):
     return {"items": [dict(it) for it in SYSTEMDATEN if present(it["path"])]}
 
 
+def catalog_listen(zip_path):
+    """Installierte Programme aus flatpak-list.txt / dnf-userinstalled.txt."""
+    flatpaks = []
+    text = zip_text(zip_path, "flatpak-list.txt", limit=200000) or ""
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and parts[0]:
+            flatpaks.append({"id": parts[0], "name": parts[1],
+                             "version": parts[2]})
+    dnf = []
+    text = zip_text(zip_path, "dnf-userinstalled.txt", limit=500000) or ""
+    for line in text.splitlines():
+        m = re.match(r"^(.+?)-\d+:", line.strip())
+        if m:
+            dnf.append({"name": m.group(1)})
+    return {"flatpaks": flatpaks, "dnf": dnf}
+
+
+def _kv_lines(text, keys):
+    out = {}
+    for line in (text or "").splitlines():
+        for k in keys:
+            if line.startswith(k + "="):
+                out[k] = line[len(k) + 1:].strip()
+    return out
+
+
+FRIENDLY_FILES = {
+    "kde/kdeglobals": ("KDE-Oberfläche", "Farben, Schrift & Verhalten des Desktops"),
+    "kde/plasmashellrc": ("Panel & Desktop-Layout", "Anordnung von Panel und Desktop"),
+    "nextcloud-client/nextcloud.cfg": ("Nextcloud-Sync", "Sync-Ordner & Konto-Einstellungen"),
+    "ssh/id_ed25519": ("Privater SSH-Schlüssel", "GitHub-Zugang — sehr geheim halten"),
+    "ssh/id_ed25519.pub": ("Öffentlicher SSH-Schlüssel", "Für GitHub hinterlegt"),
+    "ssh/known_hosts": ("Bekannte Server", "Vertrauenswürdige Server-Liste"),
+    "secrets/hermes.env": ("Hermes-Geheimnisse", "API-Keys & Passwörter für Hermes"),
+    "browser/firefox_key4.db": ("Firefox-Schlüsselbund", "Gespeicherte Passwörter & Zertifikate"),
+    "configs/lsfg-vk/conf.toml": ("Lossless Scaling (lsfg-vk)", "Frame-Generation-Einstellungen"),
+    "configs/liquidframes/config.toml": ("LiquidFrames", "Frame-Generation-Einstellungen"),
+    "obsidian/obsidian.json": ("Obsidian-Registrierung", "Vault-Liste & App-Einstellungen"),
+    "tdai-gateway.yaml": ("Speicher-Gateway-Config", "Steuert den TencentDB-Speicher"),
+}
+
+
+def catalog_system_friendly(view):
+    """Freundliche Einträge für System-ZIP-Ordner (Name + Beschreibung)."""
+    def make(zip_path):
+        _, entries, _ = zip_listing(zip_path)
+        wanted = {
+            "desktop": ("applications/", "configs/", "kde/", "nextcloud-client/"),
+            "dienste": ("systemd-user/", "scripts/", "local-bin/"),
+            "zugang": ("ssh/", "secrets/"),
+            "browser": ("browser/",),
+            "obsidian": ("obsidian/",),
+        }[view]
+        out = []
+        for entry, _s in sorted(entries):
+            if entry.endswith("/") or not entry.startswith(wanted):
+                continue
+            name, desc = FRIENDLY_FILES.get(entry, (None, None))
+            if entry.endswith(".desktop"):
+                kv = _kv_lines(zip_text(zip_path, entry, limit=4000), ("Name", "Comment"))
+                name = kv.get("Name", name or entry.split("/")[-1][:-8])
+                desc = kv.get("Comment", desc or "")
+            elif entry.endswith((".service", ".timer")):
+                kv = _kv_lines(zip_text(zip_path, entry, limit=4000), ("Description",))
+                name = kv.get("Description", name or entry.split("/")[-1])
+                desc = desc or "Startet automatisch mit dem PC"
+            if not name:
+                base = entry.split("/")[-1]
+                name = base.replace("-", " ").replace("_", " ").strip().capitalize()
+                desc = desc or ""
+            out.append({"name": name, "desc": desc, "path": entry})
+        return {"items": out}
+    return make
+
+
 CATALOG_VIEWS = {
     "sessions": catalog_sessions,
     "skills": catalog_skills,
     "plugins": catalog_plugins,
     "cron": catalog_cron,
     "systemdaten": catalog_system,
+    "listen": catalog_listen,
+    "desktop": catalog_system_friendly("desktop"),
+    "dienste": catalog_system_friendly("dienste"),
+    "zugang": catalog_system_friendly("zugang"),
+    "browser": catalog_system_friendly("browser"),
+    "obsidian": catalog_system_friendly("obsidian"),
 }
 
 
