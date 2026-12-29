@@ -1360,7 +1360,7 @@ function renderView(j) {{
                 ? "<a href='#' onclick='event.preventDefault();browseSync(\\'" + j.key + "\\', \\'" + val + "\\')' style='color:#8ab4f8'>" + e.name + "</a>"
                 : e.name) + "</td>" +
               "<td>" + (e.kind === 'dir' ? 'Ordner' : 'Datei') + "</td>" +
-              "<td><button class='btn small' onclick=\\"restoreSyncPath('" + j.key + "', '" + val + "')\\">↺</button></td></tr>";
+              "<td><button class='btn small' onclick=\\"restoreSyncPath('" + j.key + "', '" + val + "')\\">↺ Wiederherstellen</button></td></tr>";
     }}
     html += "</table>";
     html += "<p><button class='btn danger' onclick='restoreSyncSelection()'>Ausgewählte wiederherstellen (" + sel.size + ")</button></p>";
@@ -1495,7 +1495,7 @@ function catalogRow(icon, name, desc, restoreFn, depth, check) {{
     cb + '<span class="icon">' + icon + '</span>' +
     '<div style="flex:1; min-width:0"><div class="tname">' + name + '</div>' +
     (desc ? '<div class="cdesc">' + desc + '</div>' : '') + '</div>' +
-    (restoreFn ? '<button class="btn small" onclick="' + restoreFn + '">↺</button>' : '') +
+    (restoreFn ? '<button class="btn small" onclick="' + restoreFn + '">↺ Wiederherstellen</button>' : '') +
     '</div>';
 }}
 
@@ -1537,19 +1537,16 @@ function renderCatalog(view, j, file) {{
   if (view === 'sessions') {{
     return j.groups.map(g => groupHeader('📁', g.name, g.sessions.length + ' Sessions', 1,
       g.sessions.map(s => {{
-        const arr = '[' + s.files.map(p => "'" + p + "'").join(',') + ']';
-        const fn = s.files.length
-          ? 'restoreTreePaths(\\'zip\\', \\'' + file + '\\', ' + arr + ')'
-          : null;
-        const check = s.files.length
-          ? {{ value: s.files[0], onchange: 'toggleFilesSel(this, ' + arr + ')' }}
-          : null;
+        const eff = s.files.length ? s.files : ['state.db'];
+        const arr = '[' + eff.map(p => "'" + p + "'").join(',') + ']';
+        const fn = 'restoreTreePaths(\\'zip\\', \\'' + file + '\\', ' + arr + ')';
+        const check = {{ value: eff[0], onchange: 'toggleFilesSel(this, ' + arr + ')' }};
         return catalogRow('💬', s.title,
           fmtDate(s.started) + ' · ' + s.messages + ' Nachrichten' +
-          (s.files.length ? '' : ' · liegt in der Gesamtdatenbank (Systemdaten)'),
+          (s.files.length ? '' : ' · liegt in der Gesamtdatenbank — wird mit ihr wiederhergestellt'),
           fn, 2, check);
       }}).join(''),
-      'toggleGroupSel(this, ' + JSON.stringify(g.sessions.flatMap(s => s.files)) + ')')).join('') +
+      'toggleGroupSel(this, ' + JSON.stringify(g.sessions.flatMap(s => s.files.length ? s.files : ['state.db'])) + ')')).join('') +
       catalogFooter(file);
   }}
   if (view === 'skills') {{
@@ -1680,7 +1677,7 @@ function treeNodeHtml(kind, key, n, depth) {{
     '<span class="icon">' + icon + '</span>' +
     '<span class="tname">' + friendlyName(n) + '</span>' +
     '<span class="tmeta">' + meta + '</span>' +
-    '<button class="btn small" onclick="restoreTreePath(\\'' + kind + '\\', \\'' + key + '\\', \\'' + n.path + '\\')">↺</button>' +
+    '<button class="btn small" onclick="restoreTreePath(\\'' + kind + '\\', \\'' + key + '\\', \\'' + n.path + '\\')">↺ Wiederherstellen</button>' +
     '</div>' + (n.kind === 'dir' ? '<div class="tchildren" hidden></div>' : '');
 }}
 
@@ -1714,7 +1711,7 @@ function expandMonth(btn, key, paths) {{
       return '<div class="tnode" style="padding-left:20px"><span class="chev-spacer"></span>' +
         '<input type="checkbox" value="' + p + '" ' + (sel.has(p) ? 'checked' : '') + ' onchange="toggleSel(this)">' +
         '<span class="icon">🧾</span><span class="tname">' + name + '</span>' +
-        '<button class="btn small" onclick="restoreTreePath(\\'zip\\', \\'' + key + '\\', \\'' + p + '\\')">↺</button></div>';
+        '<button class="btn small" onclick="restoreTreePath(\\'zip\\', \\'' + key + '\\', \\'' + p + '\\')">↺ Wiederherstellen</button></div>';
     }}).join('');
   }}
   box.hidden = false;
