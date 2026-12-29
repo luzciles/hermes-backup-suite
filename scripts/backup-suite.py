@@ -461,6 +461,16 @@ def restore_sync_subdirs(t, subdirs, dry_run=False):
             continue
         src = os.path.join(t["src"], sub)
         dst = os.path.join(t["dst"], sub)
+        if os.path.isfile(src):
+            job_note(f"  Datei: {sub}")
+            if not dry_run:
+                try:
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    shutil.copy2(src, dst)
+                except OSError as exc:
+                    job_note(f"  FEHLER beim Kopieren von {sub}: {exc}")
+                    ok = False
+            continue
         if not os.path.isdir(src):
             job_note(f"  übersprungen: {sub} (Quelle fehlt)")
             continue
@@ -953,6 +963,16 @@ PAGE_TEMPLATE = """<!doctype html>
   #detail th {{ color: #9aa0a6; font-weight: 600; }}
   #detail tr:hover td {{ background: #0a0a0a; }}
   .icon {{ font-size: 15px; }}
+  .tree {{ border-left: 2px solid #2a2a2a; margin: 2px 0 10px 14px; padding: 6px 0 6px 8px; }}
+  .tnode {{ display: flex; align-items: center; gap: 8px; padding: 4px 6px; font-size: 13px; }}
+  .tnode:hover {{ background: #0a0a0a; }}
+  .chev {{ background: none; border: none; color: #9aa0a6; cursor: pointer;
+          font-size: 12px; width: 18px; padding: 0; flex-shrink: 0; }}
+  .chev-spacer {{ width: 18px; flex-shrink: 0; }}
+  .tname {{ font-weight: 600; }}
+  .tmeta {{ color: #9aa0a6; font-size: 12px; margin-left: auto; padding-right: 6px; }}
+  .tchildren {{ margin-left: 4px; }}
+  .treefoot {{ padding: 8px 6px 2px; }}
   #jobsec pre {{ background: #000; border: 1px solid #2a2a2a;
                 border-radius: 10px; padding: 14px; font-size: 12px;
                 line-height: 1.5; max-height: 420px; overflow-y: auto;
@@ -1196,6 +1216,176 @@ async function restoreSyncSelection() {{
   if (!sel.size) {{ alert('Nichts ausgewählt.'); return; }}
   await startJob('/api/restore-sync-subdirs', {{ target: view.key, subdirs: [...sel], dry_run: dryRun() }});
 }}
+
+// ---------- Inline-Baum (Veeam-artig, direkt unter der Backup-Zeile) ----------
+
+const treeCache = new Map();
+const MONTHS_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli',
+                   'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+function treeId(kind, key) {{
+  return 'tree-' + kind + '-' + key.replace(/[^a-zA-Z0-9]/g, '_');
+}}
+
+async function toggleTree(kind, key) {{
+  const el = document.getElementById(treeId(kind, key));
+  if (!el) return;
+  if (!el.hidden) {{ el.hidden = true; return; }}
+  el.hidden = false;
+  if (el.dataset.loaded) return;
+  el.dataset.loaded = '1';
+  el.innerHTML = '<div class="empty">Lade…</div>';
+  try {{
+    const nodes = await loadChildren(kind, key, '');
+    el.innerHTML = renderTreeNodes(kind, key, nodes, 0, '') +
+      '<div class="treefoot"><button class="btn danger" onclick="restoreTreeSelection(\\'' + kind + '\\', \\'' + key + '\\')">Ausgewählte wiederherstellen (' + sel.size + ')</button></div>';
+  }} catch (e) {{
+    el.innerHTML = '<div class="empty">Fehler: ' + e + '</div>';
+  }}
+}}
+
+async function loadChildren(kind, key, prefix) {{
+  const cacheKey = kind + '|' + key + '|' + prefix;
+  if (treeCache.has(cacheKey)) return treeCache.get(cacheKey);
+  const q = kind === 'zip'
+    ? 'kind=zip&file=' + encodeURIComponent(key) + (prefix ? '&prefix=' + encodeURIComponent(prefix) : '')
+    : 'kind=sync&target=' + encodeURIComponent(key) + (prefix ? '&prefix=' + encodeURIComponent(prefix) : '');
+  const j = await (await fetch('/api/detail?' + q)).json();
+  if (j.error) throw new Error(j.error);
+  const nodes = [];
+  if (kind === 'zip') {{
+    for (const d of (j.dirs || []))
+      nodes.push({{ name: d.name, kind: 'dir', count: d.count, bytes: d.bytes, path: prefix + d.name + '/' }});
+    for (const f of (j.files || []))
+      nodes.push({{ name: f.name, kind: 'file', bytes: f.bytes, path: f.path }});
+    nodes.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : (a.kind === 'dir' ? -1 : 1)));
+  }} else {{
+    for (const e of (j.first_level || []))
+      nodes.push({{ name: e.name, kind: e.kind, path: prefix ? prefix + '/' + e.name : e.name }});
+  }}
+  treeCache.set(cacheKey, nodes);
+  return nodes;
+}}
+
+function monthOf(name) {{
+  const m = name.match(/_(\d{{4}})(\d{{2}})\d{{2}}_/) || name.match(/_(\d{{4}})(\d{{2}})\d{{2}}\b/);
+  if (!m) return null;
+  return {{ key: m[1] + '-' + m[2], label: MONTHS_DE[parseInt(m[2], 10) - 1] + ' ' + m[1] }};
+}}
+
+function componentIcon(name) {{
+  const map = {{ tencentdb: '🗄️', sessions: '🕐', skills: '🧠', plugins: '🔌', cron: '⏰',
+                cache: '🗂️', logs: '📝', '.curator_backups': '💾', 'memory-tdai': '🗄️',
+                instances: '🗄️', conversations: '💬', records: '📋', profiles: '👤' }};
+  return map[name] || '📁';
+}}
+
+function renderTreeNodes(kind, key, nodes, depth, prefix) {{
+  let html = '';
+  let items = nodes;
+  if (kind === 'zip' && prefix === 'sessions') {{
+    const months = new Map();
+    const rest = [];
+    for (const n of nodes) {{
+      if (n.kind === 'file') {{
+        const mo = monthOf(n.name);
+        if (mo) {{
+          if (!months.has(mo.key)) months.set(mo.key, {{ label: mo.label, files: [] }});
+          months.get(mo.key).files.push(n);
+        }} else rest.push(n);
+      }} else rest.push(n);
+    }}
+    const monthNodes = [...months.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([k, v]) => ({{ name: v.label, kind: 'month', files: v.files }}));
+    html += monthNodes.map(m => monthNodeHtml(kind, key, m, depth)).join('');
+    items = rest;
+  }}
+  for (const n of items) html += treeNodeHtml(kind, key, n, depth);
+  return html;
+}}
+
+function monthNodeHtml(kind, key, m, depth) {{
+  const paths = m.files.map(f => f.path);
+  const arr = '[' + paths.map(p => "'" + p + "'").join(',') + ']';
+  const allChecked = paths.length && paths.every(p => sel.has(p));
+  return '<div class="tnode" style="padding-left:' + (depth * 20) + 'px">' +
+    '<button class="chev" onclick="expandMonth(this, \\'' + key + '\\', ' + arr + ')">▸</button>' +
+    '<input type="checkbox" ' + (allChecked ? 'checked' : '') + ' onchange="toggleMonth(this, ' + arr + ')">' +
+    '<span class="icon">📅</span><span class="tname">' + m.name + '</span>' +
+    '<span class="tmeta">' + m.files.length + ' Sessions</span>' +
+    '<button class="btn small" onclick="restoreTreePaths(\\'' + kind + '\\', \\'' + key + '\\', ' + arr + ')">↺ Monat</button>' +
+    '</div><div class="tchildren" hidden></div>';
+}}
+
+function treeNodeHtml(kind, key, n, depth) {{
+  const icon = n.kind === 'dir' ? componentIcon(n.name) : fileIcon(n.name);
+  const meta = n.kind === 'dir'
+    ? (n.count != null ? n.count + ' Dateien' : 'Ordner')
+    : humanBytes(n.bytes || 0);
+  return '<div class="tnode" style="padding-left:' + (depth * 20) + 'px">' +
+    (n.kind === 'dir'
+      ? '<button class="chev" onclick="expandNode(this, \\'' + kind + '\\', \\'' + key + '\\', \\'' + n.path + '\\')">▸</button>'
+      : '<span class="chev-spacer"></span>') +
+    '<input type="checkbox" value="' + n.path + '" ' + (sel.has(n.path) ? 'checked' : '') + ' onchange="toggleSel(this)">' +
+    '<span class="icon">' + icon + '</span>' +
+    '<span class="tname">' + n.name + '</span>' +
+    '<span class="tmeta">' + meta + '</span>' +
+    '<button class="btn small" onclick="restoreTreePath(\\'' + kind + '\\', \\'' + key + '\\', \\'' + n.path + '\\')">↺</button>' +
+    '</div>' + (n.kind === 'dir' ? '<div class="tchildren" hidden></div>' : '');
+}}
+
+async function expandNode(btn, kind, key, path) {{
+  const box = btn.parentElement.nextElementSibling;
+  if (!box || !box.classList.contains('tchildren')) return;
+  if (!box.hidden) {{ box.hidden = true; btn.textContent = '▸'; return; }}
+  if (!box.dataset.loaded) {{
+    box.dataset.loaded = '1';
+    box.innerHTML = '<div class="empty">Lade…</div>';
+    try {{
+      const children = await loadChildren(kind, key, path);
+      const depth = parseInt(btn.parentElement.style.paddingLeft, 10) / 20 + 1;
+      box.innerHTML = renderTreeNodes(kind, key, children, depth, path);
+    }} catch (e) {{
+      box.innerHTML = '<div class="empty">Fehler: ' + e + '</div>';
+    }}
+  }}
+  box.hidden = false;
+  btn.textContent = '▾';
+}}
+
+function expandMonth(btn, key, paths) {{
+  const box = btn.parentElement.nextElementSibling;
+  if (!box || !box.classList.contains('tchildren')) return;
+  if (!box.hidden) {{ box.hidden = true; btn.textContent = '▸'; return; }}
+  if (!box.dataset.loaded) {{
+    box.dataset.loaded = '1';
+    box.innerHTML = paths.map(p => {{
+      const name = p.split('/').pop();
+      return '<div class="tnode" style="padding-left:20px"><span class="chev-spacer"></span>' +
+        '<input type="checkbox" value="' + p + '" ' + (sel.has(p) ? 'checked' : '') + ' onchange="toggleSel(this)">' +
+        '<span class="icon">🧾</span><span class="tname">' + name + '</span>' +
+        '<button class="btn small" onclick="restoreTreePath(\\'zip\\', \\'' + key + '\\', \\'' + p + '\\')">↺</button></div>';
+    }}).join('');
+  }}
+  box.hidden = false;
+  btn.textContent = '▾';
+}}
+
+function toggleMonth(cb, paths) {{
+  for (const p of paths) {{ if (cb.checked) sel.add(p); else sel.delete(p); }}
+}}
+
+async function restoreTreePath(kind, key, path) {{
+  await restoreTreePaths(kind, key, [path]);
+}}
+async function restoreTreePaths(kind, key, paths) {{
+  if (kind === 'zip') await startJob('/api/restore-zip-files', {{ file: key, paths, dry_run: dryRun() }});
+  else await startJob('/api/restore-sync-subdirs', {{ target: key, subdirs: paths, dry_run: dryRun() }});
+}}
+async function restoreTreeSelection(kind, key) {{
+  if (!sel.size) {{ alert('Nichts ausgewählt.'); return; }}
+  await restoreTreePaths(kind, key, [...sel]);
+}}
 </script>
 </body>
 </html>
@@ -1215,7 +1405,7 @@ def render_html():
                 extra = f"""<button class="btn small" onclick="startJob('/api/restore-zip-files', {{file: '{html.escape(it['name'], quote=True)}', paths: ['sessions/'], dry_run: dryRun()}})">Nur Sessions</button>"""
             rows += f"""<div class="row">
   <div class="row-main">
-    <span class="fname">{html.escape(it['name'])}</span>
+    <span class="fname"><button class="chev" onclick="toggleTree('zip', '{html.escape(it['name'], quote=True)}')">▸</button> {html.escape(it['name'])}</span>
     <span class="fmeta">{it['mtime'].strftime('%d.%m.%Y %H:%M')} · {human_size(it['size'])}</span>
   </div>
   <div class="row-btns">
@@ -1223,7 +1413,8 @@ def render_html():
     {extra}
     <button class="btn small" onclick="startJob('{restore_url(kind)}', {{file: '{html.escape(it['name'], quote=True)}', dry_run: dryRun()}})">Komplett</button>
   </div>
-</div>"""
+</div>
+<div class="tree" id="tree-zip-{re.sub(r'[^a-zA-Z0-9]', '_', it['name'])}" hidden></div>"""
         if not rows:
             rows = '<div class="empty">Keine Versionen vorhanden.</div>'
         sections.append(f"""<details class="section">
@@ -1244,14 +1435,15 @@ def render_html():
         exists = os.path.isdir(t["src"])
         rows += f"""<div class="row">
   <div class="row-main">
-    <span class="fname">{html.escape(t['name'])}</span>
+    <span class="fname"><button class="chev" onclick="toggleTree('sync', '{t['key']}')">▸</button> {html.escape(t['name'])}</span>
     <span class="fmeta">{disk_size(t['src']) if exists else 'fehlt'} · {html.escape(t['src'])}</span>
   </div>
   <div class="row-btns">
     <button class="btn small" onclick="browseSync('{t['key']}', '')">📂 Durchsuchen</button>
     <button class="btn small" onclick="startJob('/api/restore-sync', {{target: '{t['key']}', dry_run: dryRun()}})">Komplett</button>
   </div>
-</div>"""
+</div>
+<div class="tree" id="tree-sync-{t['key']}" hidden></div>"""
     sections.append(f"""<details class="section">
   <summary>☁️ Nextcloud-Sync <span class="meta">— {len(SYNC_TARGETS)} Ziele, stündlich mit Änderungsprüfung</span>
   <span class="badge ok">✓ {sum(1 for t in SYNC_TARGETS if os.path.isdir(t['src']))}/{len(SYNC_TARGETS)} da</span></summary>
