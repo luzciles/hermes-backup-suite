@@ -240,20 +240,6 @@ def newest_mtime(path):
     return None
 
 
-def sample_files(path, limit=30):
-    out, depth = [], 0
-    for root, dirs, files in os.walk(path):
-        depth = root[len(path):].count(os.sep)
-        if depth > 3:
-            dirs[:] = []
-            continue
-        for f in sorted(files):
-            out.append(os.path.relpath(os.path.join(root, f), path))
-            if len(out) >= limit:
-                return out
-    return out
-
-
 def zip_ok(path):
     r = subprocess.run(["unzip", "-l", path], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
