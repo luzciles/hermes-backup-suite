@@ -1265,6 +1265,11 @@ PAGE_TEMPLATE = """<!doctype html>
   .tchildren {{ margin-left: 4px; }}
   .cdesc {{ color: #9aa0a6; font-size: 12px; margin-top: 1px; overflow-wrap: anywhere; }}
   .treefoot {{ padding: 8px 6px 2px; }}
+  .explain {{ border: 1px solid #2a2a2a; border-radius: 10px; padding: 10px 14px;
+              margin-bottom: 12px; background: #000; }}
+  .explain summary {{ cursor: pointer; color: #d4d4d4; font-weight: 600; }}
+  .explain-body {{ color: #c9cdd3; font-size: 14px; line-height: 1.6; margin-top: 8px; }}
+  .explain-body p {{ margin: 8px 0; }}
   #statusbar {{ display: flex; align-items: center; gap: 8px; margin-left: auto;
                background: #000; border: 1px solid #2a2a2a; border-radius: 10px;
                padding: 6px 10px; font-size: 12px; min-width: 0; }}
@@ -2413,6 +2418,37 @@ CATALOG_VIEWS = {
 }
 
 
+EXPLAIN = {
+    "hermes": """<p><b>Was ist das?</b> Das ist ein Foto von Hermes selbst — dem KI-Assistenten auf diesem PC. Stündlich wird alles Wichtige von Hermes in eine einzelne Datei gepackt (eine ZIP-Datei). Stell dir vor: Jedes Mal, wenn du etwas änderst, wird ein neues Foto gemacht.</p>
+<p><b>Was steckt drin?</b> Alle Einstellungen von Hermes, die Fähigkeiten (Skills), alle Gespräche (Sessions), die Erinnerungen (TencentDB) und die Erweiterungen (Plugins).</p>
+<p><b>Was kann man wiederherstellen?</b> Entweder alles auf einmal — oder gezielt nur ein Teil: zum Beispiel nur die Gespräche, nur die Erinnerungen oder nur eine einzelne Fähigkeit. Du klickst dich durch die Liste und wählst aus, was du brauchst.</p>
+<p><b>Wie läuft das?</b> Vollautomatisch, stündlich. Du musst nichts tun. Die Dateien liegen zusätzlich in der Nextcloud, damit sie auch auf einem neuen PC erreichbar sind.</p>""",
+    "webui": """<p><b>Was ist das?</b> Das ist die Web-Oberfläche von Hermes — die Seite, die du im Browser öffnest, um mit Hermes zu chatten.</p>
+<p><b>Was steckt drin?</b> Der komplette Quellcode der Seite plus ihre Einstellungen.</p>
+<p><b>Was kann man wiederherstellen?</b> Die Seite komplett — zum Beispiel auf einem neuen PC, damit Hermes wieder im Browser erreichbar ist.</p>""",
+    "system": """<p><b>Was ist das?</b> Das ist eine Momentaufnahme von allem Wichtigen am PC, was <b>nicht</b> zu Hermes gehört — also alles, was zum Betriebssystem und deinen Programmen gehört.</p>
+<p><b>Was steckt drin?</b> Die Startprogramme des PCs (Dienste), deine eigenen Skripte, die SSH-Schlüssel (zum Anmelden bei GitHub), die Einstellungen vom Desktop und Browser, die Listen aller installierten Programme und die Speicher-Patches für Hermes.</p>
+<p><b>Was kann man wiederherstellen?</b> Alles einzeln: zum Beispiel nur die SSH-Schlüssel, nur ein Startprogramm oder nur die Liste der installierten Programme, um sie auf einem neuen PC nachzuinstallieren.</p>
+<p><b>Wichtig:</b> Alles, was zu Hermes gehört, findest du oben in der Kategorie „Hermes" — hier ist nur das, was zum PC selbst gehört.</p>""",
+    "sync": """<p><b>Was ist das?</b> Dein PC hat einen eigenen Cloud-Speicher, der Nextcloud genannt wird. Darin liegt eine <b>zweite, immer aktuelle Kopie</b> deiner wichtigsten Daten. Stell dir vor: Du hast ein Buch, und daneben liegt ein zweites, exakt gleiches Buch. Jedes Mal, wenn du im ersten Buch eine Seite änderst, wird die Änderung automatisch auch ins zweite Buch übertragen — ohne dass du etwas tun musst.</p>
+<p><b>Was steckt drin?</b> Fast alles, was du selbst benutzt: die Spiel-Profile und Mods von Amethyst, der Minecraft-Launcher (Prism), deine AppImages, die Daten deiner Flatpak-Programme, deine E-Mails (Mailcraft), deine Steam-Einstellungen, deine Obsidian-Notizen, deine Dokumente und die Einstellungen deines PCs.</p>
+<p><b>Was kann man wiederherstellen?</b> Alles einzeln: ein Spielprofil, ein Programm, eine ganze Kategorie (zum Beispiel alles von Amethyst) — oder alles auf einmal. Vor jedem Wiederherstellen prüft die Suite, ob das Programm überhaupt installiert ist, und sagt dir, wie du es installieren kannst, falls nicht.</p>
+<p><b>Wie läuft das?</b> Jede Stunde schaut der PC nach: „Hat sich etwas geändert?" Nur wenn sich etwas geändert hat, wird etwas kopiert. Wenn nichts Neues ist, passiert gar nichts. Die Kopie ist also immer aktuell — anders als die ZIP-Backups, die nur ein Foto zu einem bestimmten Zeitpunkt sind.</p>
+<p><b>Warum ist das nützlich?</b> Wenn der PC kaputt geht oder du einen neuen kaufst, liegen deine Daten trotzdem noch in der Nextcloud. Du holst sie einfach zurück — einzeln oder komplett. Und weil die Kopie immer aktuell ist, verlierst du höchstens die Arbeit der letzten Stunde.</p>""",
+    "programme": """<p><b>Was ist das?</b> Hier stehen die Programme, die du selbst nutzt — zum Beispiel das lokale Sprachmodell (ktquant), das Spiel-Tool corespread, die Sprachsynthese (Chatterbox) und mehr.</p>
+<p><b>Was kann man tun?</b> Jedes Programm einzeln wiederherstellen: Die Suite prüft zuerst, ob es schon da ist, und holt es sonst zurück — zum Beispiel das fehlende Docker-Image für ktquant oder die Start-Skripte.</p>""",
+    "mirror": """<p><b>Was ist das?</b> Eine zweite Kopie aller ZIP-Backups auf einer zweiten Festplatte im PC. Die erste Kopie liegt in der Nextcloud — diese zweite Kopie liegt zusätzlich auf der zweiten Platte, falls die erste mal nicht erreichbar ist.</p>
+<p><b>Wie läuft das?</b> Stündlich wird geprüft, ob es neue Backups gibt. Nur wenn es neue gibt, werden sie auf die zweite Platte kopiert.</p>""",
+}
+
+
+def explain_box(key):
+    if key not in EXPLAIN:
+        return ""
+    return ('<details class="explain"><summary>❓ Was ist das? (einfach erklärt)</summary>'
+            f'<div class="explain-body">{EXPLAIN[key]}</div></details>')
+
+
 def render_html():
     now = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     sections = []
@@ -2441,6 +2477,7 @@ def render_html():
         sections.append(f"""<details class="section">
   <summary>{title} <span class="meta">— {len(items)} Versionen · {note}</span>
   <span class="badge {'ok' if items else 'bad'}">{'✓ vorhanden' if items else '✘ fehlt'}</span></summary>
+  {explain_box(kind)}
   {rows}
 </details>""")
 
@@ -2480,6 +2517,7 @@ def render_html():
     sections.append(f"""<details class="section">
   <summary>☁️ Nextcloud-Sync <span class="meta">— {len(SYNC_TARGETS)} Ziele in {len(SYNC_CATEGORIES)} Kategorien, stündlich mit Änderungsprüfung</span>
   <span class="badge ok">✓ {sum(1 for t in SYNC_TARGETS if os.path.isdir(t['src']))}/{len(SYNC_TARGETS)} da</span></summary>
+  {explain_box('sync')}
   {cat_html}
 </details>""")
 
@@ -2500,6 +2538,7 @@ def render_html():
 </div>"""
     sections.append(f"""<details class="section">
   <summary>🧩 Programme <span class="meta">— einzeln wiederherstellen</span></summary>
+  {explain_box('programme')}
   {rows}
 </details>""")
 
@@ -2510,6 +2549,7 @@ def render_html():
                         if f.startswith("hermes-") and f.endswith(".zip")])
     sections.append(f"""<details class="section">
   <summary>💽 Zweitkopie (2. Platte) <span class="meta">— {n_mirror} ZIPs · Status: {html.escape(str(mirror.get('status', '—')))} · Letzter Erfolg: {fmt_ts(mirror.get('last_success'))}</span></summary>
+  {explain_box('mirror')}
   <div class="row"><div class="row-main">
     <span class="fname">{html.escape(MIRROR_DIR)}</span>
     <span class="fmeta">Dauer des letzten Laufs: {fmt_duration(mirror.get('duration_seconds'))}</span>
