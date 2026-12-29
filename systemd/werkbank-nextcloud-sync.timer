@@ -1,8 +1,8 @@
 [Unit]
-Description=Taeglich um 02:00 Werkbank + Amethyst nach Nextcloud synchronisieren
+Description=Stuendlich Werkbank + Amethyst nach Nextcloud synchronisieren
 
 [Timer]
-OnCalendar=*-*-* 02:00:00
+OnCalendar=hourly
 Persistent=true
 
 [Install]

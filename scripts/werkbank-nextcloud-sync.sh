@@ -1,31 +1,44 @@
 #!/bin/bash
-# Werkbank + Amethyst -> Nextcloud-Sync (taeglich 02:00, systemd-User-Timer)
-#   1) ~/Werkbank -> ~/Nextcloud Luzcile/Werkbank
-#      (ohne Mods/ = 509 GB Spiel-Mods, neu ladbar; ohne .venv/node_modules/.esphome)
-#   2) Amethyst-Metadaten (Config + Share + Flatpak-Daten, ohne Cache)
+# Werkbank + Amethyst -> Nextcloud-Sync (stuendlich, systemd-User-Timer)
+#   ~/Werkbank liegt seit 29.12.2026 DIREKT im Nextcloud-Sync-Ordner
+#   (~/Nextcloud Luzcile/Werkbank, ~/Werkbank ist ein Symlink) und wird
+#   vom Nextcloud-Client selbst synchronisiert — hier nicht mehr noetig.
+#   1) Amethyst-Metadaten (Config + Share + Flatpak-Daten, ohne Cache)
 #      -> ~/Nextcloud Luzcile/amethyst/
-#      (~/Games/Amethyst = 432 GB Spielinstallationen, kommen ueber Steam zurueck)
+#   2) ~/Games/Amethyst (189 GB, ohne downloads/-Archive) -> ~/Nextcloud Luzcile/amethyst/games/
+#   3) Prism Launcher (Instanzen) -> ~/Nextcloud Luzcile/prism-launcher/
+#   4) Mailcraft (Konto-Dateien) -> ~/Nextcloud Luzcile/mailcraft/
+#   5) Steam-Userdata (ohne --delete) -> ~/Nextcloud Luzcile/steam/
+#   6) Obsidian-Vault -> ~/Nextcloud Luzcile/obsidian-vault/
+#   7) Flatpak-Daten aller Apps (ohne cache/) -> ~/Nextcloud Luzcile/flatpak-data/
+#   8) ~/Dokumente (ohne MailCraft Files, eigenes Ziel) -> ~/Nextcloud Luzcile/dokumente/
+#   9) ~/.config (ohne Cache, ohne --delete) -> ~/Nextcloud Luzcile/config/
 # Inkrementell via rsync; --delete nur mit Plausibilitaets-Guard.
+# Vor jedem Block: Dry-Run-Gegenpruefung — ohne Aenderungen wird uebersprungen.
 # Status landet in ~/.werkbank-sync-status.json (Dashboard-Quelle).
 set -euo pipefail
 
 NC="$HOME/Nextcloud Luzcile"
 LOG="$HOME/.werkbank-sync.log"
 STATUS="$HOME/.werkbank-sync-status.json"
+START_EPOCH=$(date +%s)
+SKIPPED=0
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG"; }
 
 write_status() { # $1 = status (success|error), $2 = detail
-    python3 - "$STATUS" "$1" "$2" <<'PYEOF'
+    python3 - "$STATUS" "$1" "$2" "$(( $(date +%s) - START_EPOCH ))" <<'PYEOF'
 import json, sys
 from datetime import datetime
-path, status, detail = sys.argv[1], sys.argv[2], sys.argv[3]
+path, status, detail, duration = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 try:
     data = json.load(open(path))
 except Exception:
     data = {}
 data.update({"status": status, "last_run": datetime.now().isoformat(timespec="minutes"),
-             "detail": detail})
+             "detail": detail, "duration_seconds": duration})
+data.pop("phase", None)
+data.pop("started_at", None)
 if status == "success":
     data["last_success"] = data["last_run"]
     data.pop("last_error", None)
@@ -35,28 +48,116 @@ json.dump(data, open(path, "w"), indent=2)
 PYEOF
 }
 
+set_phase() { # $1 = aktuelle Phase (Dashboard zeigt sie als "laeuft gerade")
+    python3 - "$STATUS" "$1" <<'PYEOF'
+import json, sys
+from datetime import datetime
+path, phase = sys.argv[1], sys.argv[2]
+try:
+    data = json.load(open(path))
+except Exception:
+    data = {}
+data.update({"status": "running", "started_at": datetime.now().isoformat(timespec="seconds"),
+             "phase": phase})
+json.dump(data, open(path, "w"), indent=2)
+PYEOF
+}
+
 fail() { log "FEHLER: $1"; write_status error "$1"; exit 1; }
+
+# Dry-Run-Gegenpruefung: gibt 0 zurueck, wenn rsync etwas uebertragen oder
+# loeschen wuerde, 1 wenn alles bereits synchron ist.
+# (stats2 liefert die Detailzeilen "Number of regular files transferred"
+# und "Total transferred file size" — stats1 allein nicht.)
+needs_sync() {
+    local out
+    out=$(rsync -a --dry-run --info=stats1,stats2 "$@" 2>/dev/null) || return 0
+    if echo "$out" | grep -q 'Number of regular files transferred: 0' \
+        && echo "$out" | grep -q 'Total transferred file size: 0 bytes' \
+        && ! echo "$out" | grep -Eq 'Number of deleted files: [1-9]'; then
+        return 1
+    fi
+    return 0
+}
+
+# Block ausfuehren oder ueberspringen: $1 = Phase/Name, Rest = rsync-Argumente
+sync_block() {
+    local name="$1"; shift
+    if needs_sync "$@"; then
+        set_phase "$name"
+        log "$name gestartet"
+        rsync -a --progress --info=stats1 "$@" >> "$LOG" 2>&1 || fail "$name fehlgeschlagen"
+    else
+        log "$name: keine Aenderungen (gegengeprueft) — uebersprungen"
+        SKIPPED=$((SKIPPED+1))
+    fi
+}
 
 [ -d "$HOME/Werkbank" ] || fail "Werkbank fehlt: $HOME/Werkbank"
 COUNT=$(find "$HOME/Werkbank/kicoding/projekte Hermes AGent" -maxdepth 1 -mindepth 1 2>/dev/null | wc -l)
 [ "$COUNT" -ge 10 ] || fail "Quelle wirkt leer ($COUNT Eintraege), Abbruch"
 
-log "Werkbank-Sync gestartet"
-rsync -a --delete \
-    --exclude 'Mods/' --exclude '*/.venv/' --exclude '*/node_modules/' \
-    --exclude '*/.esphome/' --exclude '*/.cache/' --exclude '*/__pycache__/' \
-    --info=stats1 "$HOME/Werkbank/" "$NC/Werkbank/" >> "$LOG" 2>&1 \
-    || fail "Werkbank-Sync fehlgeschlagen"
-
-log "Amethyst-Sync gestartet"
 mkdir -p "$NC/amethyst/config" "$NC/amethyst/share" "$NC/amethyst/flatpak-data"
-rsync -a --delete --info=stats1 "$HOME/.config/AmethystModManager/" "$NC/amethyst/config/" >> "$LOG" 2>&1 \
-    || fail "Amethyst-Config-Sync fehlgeschlagen"
-rsync -a --delete --info=stats1 "$HOME/.local/share/AmethystModManager/" "$NC/amethyst/share/" >> "$LOG" 2>&1 \
-    || fail "Amethyst-Share-Sync fehlgeschlagen"
-rsync -a --delete --exclude 'cache/' --info=stats1 \
-    "$HOME/.var/app/io.github.Amethyst.ModManager/data/" "$NC/amethyst/flatpak-data/" >> "$LOG" 2>&1 \
-    || fail "Amethyst-Flatpak-Sync fehlgeschlagen"
+sync_block "Amethyst-Config" --delete "$HOME/.config/AmethystModManager/" "$NC/amethyst/config/"
+sync_block "Amethyst-Share" --delete "$HOME/.local/share/AmethystModManager/" "$NC/amethyst/share/"
+sync_block "Amethyst-Flatpak-Daten" --delete --exclude 'cache/' \
+    "$HOME/.var/app/io.github.Amethyst.ModManager/data/" "$NC/amethyst/flatpak-data/"
 
-log "Sync fertig"
-write_status success "Werkbank + Amethyst synchronisiert"
+mkdir -p "$NC/amethyst/games"
+sync_block "Games" --delete "$HOME/Games/Amethyst/" "$NC/amethyst/games/"
+
+if [ -d "$HOME/.var/app/org.prismlauncher.PrismLauncher/data" ]; then
+    mkdir -p "$NC/prism-launcher/data"
+    sync_block "Prism-Launcher" --delete \
+        "$HOME/.var/app/org.prismlauncher.PrismLauncher/data/" "$NC/prism-launcher/data/"
+fi
+
+if [ -d "$HOME/Dokumente/MailCraft Files" ]; then
+    mkdir -p "$NC/mailcraft/files"
+    sync_block "Mailcraft-Dateien" --delete \
+        "$HOME/Dokumente/MailCraft Files/" "$NC/mailcraft/files/"
+fi
+
+if [ -d "$HOME/.local/share/mailcraft" ]; then
+    mkdir -p "$NC/mailcraft/share"
+    sync_block "Mailcraft-Share" --delete \
+        "$HOME/.local/share/mailcraft/" "$NC/mailcraft/share/"
+fi
+
+if [ -d "$HOME/.local/share/Steam/userdata" ]; then
+    mkdir -p "$NC/steam/userdata"
+    sync_block "Steam-Userdata" "$HOME/.local/share/Steam/userdata/" "$NC/steam/userdata/"
+fi
+
+if [ -d "$HOME/Dokumente/obsidian/Torbens-Vault" ]; then
+    mkdir -p "$NC/obsidian-vault"
+    sync_block "Obsidian-Vault" --delete \
+        "$HOME/Dokumente/obsidian/Torbens-Vault/" "$NC/obsidian-vault/"
+fi
+
+if [ -d "$HOME/.var/app" ]; then
+    mkdir -p "$NC/flatpak-data"
+    sync_block "Flatpak-Daten" --delete --exclude '*/cache/' \
+        --exclude 'org.prismlauncher.PrismLauncher/' \
+        --exclude 'io.github.Amethyst.ModManager/' \
+        "$HOME/.var/app/" "$NC/flatpak-data/"
+fi
+
+if [ -d "$HOME/Dokumente" ] && [ -n "$(ls -A "$HOME/Dokumente" 2>/dev/null)" ]; then
+    mkdir -p "$NC/dokumente"
+    sync_block "Dokumente" --delete --exclude 'MailCraft Files/' \
+        "$HOME/Dokumente/" "$NC/dokumente/"
+fi
+
+if [ -d "$HOME/.config" ]; then
+    mkdir -p "$NC/config"
+    sync_block "Config" --exclude '*/cache/' --exclude '*/Cache/' --exclude '*/Code Cache/' \
+        --exclude 'AmethystModManager/' "$HOME/.config/" "$NC/config/"
+fi
+
+if [ "$SKIPPED" -gt 0 ]; then
+    log "Sync fertig ($SKIPPED Bloecke unveraendert uebersprungen)"
+else
+    log "Sync fertig"
+fi
+write_status success "Amethyst + Prism + Mailcraft + Steam + Obsidian-Vault + Flatpak-Daten + Dokumente + Config synchronisiert ($SKIPPED Bloecke unveraendert, Werkbank via Nextcloud-Client)"

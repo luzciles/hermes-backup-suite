@@ -16,7 +16,8 @@ cp -v "$HERE/scripts/hermes-backup-dashboard.py" "$HOME/hermes-backup-dashboard.
 cp -v "$HERE/scripts/hermes-backup-web.py"       "$HOME/hermes-backup-web.py"
 cp -v "$HERE/scripts/hermes-backup-launcher.sh"  "$HOME/hermes-backup-launcher.sh"
 cp -v "$HERE/scripts/werkbank-nextcloud-sync.sh" "$HOME/werkbank-nextcloud-sync.sh"
-chmod +x "$HOME/hermes-auto-backup.sh" "$HOME/hermes-backup-launcher.sh" "$HOME/werkbank-nextcloud-sync.sh"
+cp -v "$HERE/scripts/hermes-zip-mirror.sh"       "$HOME/hermes-zip-mirror.sh"
+chmod +x "$HOME/hermes-auto-backup.sh" "$HOME/hermes-backup-launcher.sh" "$HOME/werkbank-nextcloud-sync.sh" "$HOME/hermes-zip-mirror.sh"
 
 # 2) Launcher in PATH for the desktop entry
 mkdir -p "$HOME/.local/bin"
@@ -37,6 +38,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now hermes-backup.timer           || true
 systemctl --user enable --now hermes-backup-dashboard.timer || true
 systemctl --user enable --now werkbank-nextcloud-sync.timer || true
+systemctl --user enable --now hermes-zip-mirror.timer       || true
 
 # 5) Start the web dashboard if not already running (idempotent)
 "$HOME/.local/bin/hermes-backup-dashboard" >/dev/null 2>&1 || true

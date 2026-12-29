@@ -97,6 +97,7 @@ def load_status():
 
 
 SYNC_STATUS_FILE = os.path.expanduser("~/.werkbank-sync-status.json")
+MIRROR_STATUS_FILE = os.path.expanduser("~/.hermes-zip-mirror-status.json")
 WERKBANK_DIR = os.path.expanduser("~/Nextcloud Luzcile/Werkbank")
 AMETHYST_DIR = os.path.expanduser("~/Nextcloud Luzcile/amethyst")
 
@@ -107,6 +108,54 @@ def load_sync_status():
             return json.load(fh)
     except Exception:
         return {}
+
+
+def load_mirror_status():
+    try:
+        with open(MIRROR_STATUS_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def scan_zip_kind(prefix: str):
+    """(Anzahl, neueste mtime) der ZIPs mit Prefix auf der Platte."""
+    items = []
+    try:
+        for name in os.listdir(BACKUP_DIR):
+            if name.startswith(prefix) and name.endswith(".zip"):
+                try:
+                    items.append(os.stat(os.path.join(BACKUP_DIR, name)).st_mtime)
+                except OSError:
+                    pass
+    except FileNotFoundError:
+        pass
+    return len(items), (datetime.fromtimestamp(max(items)) if items else None)
+
+
+def fmt_duration(sec):
+    try:
+        sec = int(sec)
+    except (TypeError, ValueError):
+        return "—"
+    return f"{sec} s" if sec < 60 else f"{sec // 60}:{sec % 60:02d} min"
+
+
+def running_text(data):
+    """'läuft seit X · Phase' (+ ETA-Schätzung aus der letzten Dauer)."""
+    if data.get("status") != "running":
+        return "—"
+    try:
+        elapsed = int((datetime.now() - datetime.fromisoformat(
+            str(data.get("started_at", "")).replace("Z", "+00:00"))).total_seconds())
+    except (ValueError, TypeError):
+        elapsed = None
+    text = f"läuft seit {fmt_duration(elapsed)}"
+    if data.get("phase"):
+        text += f" · {data['phase']}"
+    if elapsed is not None and data.get("duration_seconds"):
+        text += f" · geschätzt fertig in ~{fmt_duration(max(0, int(data['duration_seconds']) - elapsed))}"
+    return text
 
 
 def disk_size(path: str) -> str:
@@ -316,6 +365,11 @@ PAGE_TEMPLATE = """<!doctype html>
 </section>
 
 <section>
+  <h2>Backup Suite — alle Sicherungen &amp; Syncs</h2>
+  <div id="suite">{suite_rows}</div>
+</section>
+
+<section>
   <h2>Backups (neueste zuerst)</h2>
   <div id="rows">{rows}</div>
 </section>
@@ -408,12 +462,51 @@ def render_html() -> str:
     backups = scan_backups()
     status = load_status()
     sync = load_sync_status()
+    mirror = load_mirror_status()
     now = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     sync_last = sync.get("last_success", "—")
     if sync.get("last_error"):
         sync_last += " (Fehler: " + str(sync["last_error"]) + ")"
     werkbank_size = disk_size(WERKBANK_DIR) if os.path.isdir(WERKBANK_DIR) else "fehlt"
     amethyst_size = disk_size(AMETHYST_DIR) if os.path.isdir(AMETHYST_DIR) else "fehlt"
+
+    n_webui, t_webui = scan_zip_kind("hermes-webui-")
+    n_system, t_system = scan_zip_kind("hermes-system-")
+
+    def suite_row(name, src, dst, state, last_ok, dur, prog):
+        return f"""<div class="row">
+  <div class="row-main">
+    <span class="fname">{html.escape(name)}</span>
+    <span class="fmeta">{html.escape(src)} → {html.escape(dst)} · Status: {html.escape(str(state))} · Letzter Erfolg: {html.escape(str(last_ok or '—'))} · Dauer: {html.escape(fmt_duration(dur))} · {html.escape(prog)}</span>
+  </div>
+</div>"""
+
+    main_state = status.get("status", "—")
+    main_label = "keine Änderungen (gegengeprüft)" if status.get("skipped") else main_state
+    suite_rows = "\n".join([
+        suite_row("Hermes-Backup (Haupt)", "~/.hermes",
+                  f"Nextcloud/hermes · {len(backups)} auf Platte",
+                  main_label, status.get("last_success"),
+                  status.get("duration_seconds"), running_text(status)),
+        suite_row("WebUI-Backup", "~/hermes-webui",
+                  f"Nextcloud/hermes · {n_webui} auf Platte",
+                  "success" if n_webui else "idle",
+                  t_webui.strftime("%d.%m.%Y %H:%M") if t_webui else "—",
+                  None, "—"),
+        suite_row("System-Backup", "Units, Skripte, Patches, SSH, Browser",
+                  f"Nextcloud/hermes · {n_system} auf Platte",
+                  "success" if n_system else "idle",
+                  t_system.strftime("%d.%m.%Y %H:%M") if t_system else "—",
+                  None, "—"),
+        suite_row("Nextcloud-Sync (9 Blöcke)", "Amethyst, Prism, Mailcraft, Steam, Vault, Flatpak, Dokumente, Config",
+                  "Nextcloud",
+                  sync.get("status", "—"), sync.get("last_success"),
+                  sync.get("duration_seconds"), running_text(sync)),
+        suite_row("Zweitkopie (2. Platte)", "Nextcloud/hermes",
+                  "2. Platte /hermes-backup",
+                  mirror.get("status", "—"), mirror.get("last_success"),
+                  mirror.get("duration_seconds"), running_text(mirror)),
+    ])
     if backups:
         rows = "\n".join(
             f"""<div class="row">
@@ -437,6 +530,7 @@ def render_html() -> str:
         sync_last=html.escape(str(sync_last)),
         werkbank_size=html.escape(werkbank_size),
         amethyst_size=html.escape(amethyst_size),
+        suite_rows=suite_rows,
         rows=rows,
         port=PORT,
         backup_dir=html.escape(BACKUP_DIR),

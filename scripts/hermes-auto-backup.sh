@@ -1,5 +1,10 @@
 #!/bin/bash
 # Hermes Automated Hourly Backup with Rotation, Status, and Notifications
+# v5 (29.12.2026): Aenderungspruefung (inkrementell) — Marker-Datei
+#   ~/.hermes-backup-last-run; nur sichern, wenn sich seit dem letzten echten
+#   Backup etwas Relevantes aenderte (Laufzeit-Churn wie state.db/Sessions/
+#   Cache/TencentDB-L0 zaehlt nicht). Sicherheits-Floor: mindestens alle 6h
+#   ein echtes Backup. Status-JSON traegt jetzt Dauer + Phase + skipped-Flag.
 # v4 (29.12.2026): zusätzlich System-Backup — hermes-system-DD.MM.YYYY_HH:MM.zip
 #   (systemd-Units, dieses Skript, Live-tdai-gateway.yaml, lokale
 #   MemoryCore-Patches, Desktop-Entries; eigene Rotation, gleiches MAX_BACKUPS)
@@ -26,6 +31,8 @@ STATUS_FILE="$HOME/.hermes-backup-status.json"
 TIMESTAMP=$(date +"%d.%m.%Y_%H:%M")
 BACKUP_FILE="${BACKUP_DIR}/hermes-backup-${TIMESTAMP}.zip"
 LOG_FILE="$HOME/.hermes-backup-cron.log"
+MARKER="$HOME/.hermes-backup-last-run"
+START_EPOCH=$(date +%s)
 
 # Notification function (desktop notification)
 notify() {
@@ -36,6 +43,76 @@ notify() {
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
+}
+
+# --- Aenderungspruefung (inkrementell) ---
+# Der Marker steht auf dem Zeitpunkt des letzten echten Backups und wird nur
+# dann aktualisiert, wenn wirklich gesichert wurde — eine uebersprungene
+# Pruefung vergisst also keine Aenderung.
+changed_since() { # $1 = Marker, Rest = Pfade; 0 = etwas ist neuer
+    [ -f "$1" ] || return 0
+    local marker="$1"; shift
+    local p
+    for p in "$@"; do
+        [ -e "$p" ] || continue
+        if [ -d "$p" ]; then
+            [ -n "$(find "$p" -type f -newer "$marker" -print -quit 2>/dev/null)" ] && return 0
+        elif [ "$p" -nt "$marker" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Relevante ~/.hermes-Aenderungen (ohne Laufzeit-Churn: state.db, Sessions,
+# Cache, Logs, TencentDB-L0, venv, Heartbeats/Checkpoints — die wechseln
+# bei jedem Turn)
+hermes_relevant_changed() {
+    [ -f "$MARKER" ] || return 0
+    [ -n "$(find "$HOME/.hermes" -type f -newer "$MARKER" \
+        ! -name 'state.db*' ! -name '*.db' ! -name '*.db-wal' ! -name '*.db-shm' \
+        ! -name '*.sqlite' ! -name '*.sqlite-wal' ! -name '*.sqlite-shm' \
+        ! -path '*/sessions/*' ! -path '*/cache/*' \
+        ! -path '*/logs/*' ! -path '*/tencentdb/*' ! -path '*/hermes-agent/venv/*' \
+        ! -path '*/state/*' ! -path '*/checkpoints/*' \
+        ! -path '*/__pycache__/*' ! -name '*.pyc' -print -quit 2>/dev/null)" ]
+}
+
+webui_changed() {
+    [ -f "$MARKER" ] || return 0
+    [ -n "$(find "$HOME/hermes-webui" -type f -newer "$MARKER" ! -path '*/.git/*' -print -quit 2>/dev/null)" ]
+}
+
+system_inputs_changed() {
+    changed_since "$MARKER" \
+        "$HOME/.config/systemd/user" \
+        "$HOME/hermes-auto-backup.sh" "$HOME/kicoding-nextcloud-sync.sh" \
+        "$HOME/werkbank-nextcloud-sync.sh" "$HOME/hermes-zip-mirror.sh" \
+        "$HOME/hermes-backup-dashboard.py" "$HOME/hermes-backup-launcher.sh" \
+        "$HOME/hermes-backup-web.py" "$HOME/ai-security-scan.py" "$HOME/ai-daily-scan.sh" \
+        "$HOME/.local/bin" "$HOME/.local/share/applications" \
+        "$HOME/.config/lsfg-vk" "$HOME/.config/liquidframes" \
+        "$HOME/.ssh" "$HOME/.hermes/.env" \
+        "$HOME/.config/kdeglobals" "$HOME/.config/plasmashellrc" "$HOME/.config/konsolerc" \
+        "$HOME/.config/dolphinrc" "$HOME/.config/kscreenlockerrc" \
+        "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0" \
+        "$HOME/.config/Nextcloud" "$HOME/.mozilla/firefox" \
+        "$HOME/.var/app/md.obsidian.Obsidian/config" \
+        "$HOME/Werkbank/tencentdb-agent-memory/repo/MemoryCore"
+}
+
+set_phase() { # $1 = aktuelle Phase (Dashboard zeigt sie als "laeuft gerade")
+    python3 - "$STATUS_FILE" "$1" <<'PYEOF'
+import json, sys
+from datetime import datetime
+path, phase = sys.argv[1], sys.argv[2]
+try:
+    data = json.load(open(path))
+except Exception:
+    data = {}
+data.update({"started_at": datetime.now().isoformat(timespec="seconds"), "phase": phase})
+json.dump(data, open(path, "w"), indent=2)
+PYEOF
 }
 
 # Anzahl der Backup-Zips, die TATSÄCHLICH auf der Platte liegen
@@ -105,12 +182,27 @@ update_status() {
 }
 EOF
         notify "Hermes Backup" "Backup gestartet: hermes-backup-${TIMESTAMP}.zip"
+    elif [ "$status" = "skipped" ]; then
+        # Keine relevanten Änderungen: last_success bleibt der letzte echte Lauf
+        cat > "$STATUS_FILE" <<EOF
+{
+  "status": "success",
+  "skipped": true,
+  "completed_at": "$(date -Iseconds)",
+  "last_backup": $last_backup,
+  "last_success": $last_success,
+  "last_error": null,
+  "backups": $backups_json
+}
+EOF
     elif [ "$status" = "success" ]; then
         cat > "$STATUS_FILE" <<EOF
 {
   "status": "success",
+  "skipped": false,
   "completed_at": "$(date -Iseconds)",
-  "last_backup": "$BACKUP_FILE",
+  "duration_seconds": $(( $(date +%s) - START_EPOCH )),
+  "last_backup": $([ "$MAIN_CHANGED" = 1 ] && echo "\"$BACKUP_FILE\"" || echo "$last_backup"),
   "last_success": "$(date -Iseconds)",
   "last_error": null,
   "backups": $backups_json
@@ -132,8 +224,28 @@ EOF
     fi
 }
 
-# Start backup
+# --- Aenderungspruefung: nur sichern, was sich seit dem letzten echten
+#     Backup aenderte (Sicherheits-Floor: mindestens alle 6h) ---
+FORCE=0
+if [ -f "$MARKER" ] && [ $(( $(date +%s) - $(stat -c %Y "$MARKER") )) -ge 21600 ]; then
+    FORCE=1
+    log "Sicherheits-Floor: letztes Backup > 6h alt — Backup wird erzwungen"
+fi
+MAIN_CHANGED=0; WEBUI_CHANGED=0; SYSTEM_CHANGED=0
+if [ "$FORCE" = 1 ] || [ ! -f "$MARKER" ] || hermes_relevant_changed; then MAIN_CHANGED=1; fi
+if [ "$FORCE" = 1 ] || [ ! -f "$MARKER" ] || webui_changed; then WEBUI_CHANGED=1; fi
+if [ "$FORCE" = 1 ] || [ ! -f "$MARKER" ] || system_inputs_changed; then SYSTEM_CHANGED=1; fi
+
+if [ "$MAIN_CHANGED" = 0 ] && [ "$WEBUI_CHANGED" = 0 ] && [ "$SYSTEM_CHANGED" = 0 ]; then
+    log "Keine relevanten Aenderungen seit letztem Backup — uebersprungen"
+    update_status "skipped" "keine Aenderungen (gegengeprueft)"
+    exit 0
+fi
+
+# Start backup (nur wenn sich etwas Relevantes aenderte)
 update_status "running" ""
+if [ "$MAIN_CHANGED" = 1 ]; then
+set_phase "Haupt-Backup"
 log "Starting backup: hermes-backup-${TIMESTAMP}.zip"
 
 # Create full backup directly to Nextcloud sync directory
@@ -172,11 +284,14 @@ fi
 
 SIZE=$(du -sh "$BACKUP_FILE" | cut -f1)
 log "Backup created: $(basename "$BACKUP_FILE") ($SIZE)"
+fi
 
 # --- WebUI-Backup (~/hermes-webui): Quellcode + Konfiguration, ohne .git/tests/docs ---
 # git-clone allein reicht nicht: das Arbeitsverzeichnis hat lokale, nicht
 # gepushte Änderungen. settings.json/Sessions liegen unter ~/.hermes/webui
 # und stecken bereits im Haupt-ZIP. Fehler hier lassen das Haupt-Backup intakt.
+if [ "$WEBUI_CHANGED" = 1 ]; then
+set_phase "WebUI-Backup"
 WEBUI_ZIP="${BACKUP_DIR}/hermes-webui-${TIMESTAMP}.zip"
 WEBUI_TEMP="${BACKUP_DIR}/hermes-webui-temp.zip"
 rm -f "$WEBUI_TEMP"
@@ -193,6 +308,7 @@ else
     rm -f "$WEBUI_TEMP"
     log "WARNUNG: WebUI-Backup fehlgeschlagen (Haupt-Backup intakt)"
 fi
+fi
 
 # --- System-Backup (Lücken-Schluss für 1:1-Wiederherstellung) ---
 # Enthält alles, was 'hermes backup' (nur ~/.hermes) NICHT abdeckt:
@@ -200,6 +316,8 @@ fi
 # relevante Configs, Live-tdai-gateway.yaml, die lokalen (uncommitted!)
 # MemoryCore-Patches und Desktop-Entries. Fehler hier lassen das Haupt-
 # Backup intakt.
+if [ "$SYSTEM_CHANGED" = 1 ]; then
+set_phase "System-Backup"
 SYSTEM_ZIP="${BACKUP_DIR}/hermes-system-${TIMESTAMP}.zip"
 SYSTEM_TEMP="${BACKUP_DIR}/hermes-system-temp.zip"
 rm -f "$SYSTEM_TEMP"
@@ -210,7 +328,7 @@ mkdir -p "$STAGE_DIR/systemd-user" "$STAGE_DIR/scripts" "$STAGE_DIR/local-bin" \
 cp "$HOME"/.config/systemd/user/*.service "$STAGE_DIR/systemd-user/" 2>/dev/null || true
 cp "$HOME"/.config/systemd/user/*.timer "$STAGE_DIR/systemd-user/" 2>/dev/null || true
 cp "$HOME/hermes-auto-backup.sh" "$HOME/kicoding-nextcloud-sync.sh" \
-   "$HOME/werkbank-nextcloud-sync.sh" \
+   "$HOME/werkbank-nextcloud-sync.sh" "$HOME/hermes-zip-mirror.sh" \
    "$HOME/hermes-backup-dashboard.py" "$HOME/hermes-backup-launcher.sh" \
    "$HOME/hermes-backup-web.py" "$HOME/ai-security-scan.py" \
    "$HOME/ai-daily-scan.sh" "$STAGE_DIR/scripts/" 2>/dev/null || true
@@ -221,7 +339,7 @@ cp "$HOME/.local/bin/camofox_search" "$HOME/.local/bin/corespread-ui-launch" \
 mkdir -p "$STAGE_DIR/configs/lsfg-vk" "$STAGE_DIR/configs/liquidframes"
 cp "$HOME/.config/lsfg-vk/conf.toml" "$STAGE_DIR/configs/lsfg-vk/" 2>/dev/null || true
 cp "$HOME/.config/liquidframes/config.toml" "$STAGE_DIR/configs/liquidframes/" 2>/dev/null || true
-for pat in unsloth* ktquant* corespread* hermes-backup* strata* liquidframes*; do
+for pat in unsloth* ktquant* corespread* hermes-backup* liquidframes*; do
     cp "$HOME"/.local/share/applications/$pat "$STAGE_DIR/applications/" 2>/dev/null || true
 done
 MEMORYCORE_DIR="$HOME/Werkbank/tencentdb-agent-memory/repo/MemoryCore"
@@ -236,6 +354,36 @@ for f in src/adapters/standalone/llm-runner.ts src/config.ts src/core/store/sqli
         cp "$MEMORYCORE_DIR/$f" "$STAGE_DIR/memorycore-local/$f"
     fi
 done
+# --- Erweiterungen 29.12.2026: SSH, Secrets, KDE, Nextcloud-Client, Browser,
+#     Obsidian-Config, Flatpak-/DNF-Listen (kein Flatpak-Daten, nur Listen) ---
+mkdir -p "$STAGE_DIR/ssh" "$STAGE_DIR/secrets" "$STAGE_DIR/kde" \
+         "$STAGE_DIR/nextcloud-client" "$STAGE_DIR/browser" "$STAGE_DIR/obsidian"
+# SSH-Keys (ACHTUNG: Secrets — ZIP nur auf eigener Nextcloud, nie oeffentlich)
+for f in id_ed25519 id_ed25519.pub known_hosts; do
+    [ -f "$HOME/.ssh/$f" ] && cp -p "$HOME/.ssh/$f" "$STAGE_DIR/ssh/" 2>/dev/null || true
+done
+[ -f "$HOME/.hermes/.env" ] && cp -p "$HOME/.hermes/.env" "$STAGE_DIR/secrets/hermes.env" 2>/dev/null || true
+for f in kdeglobals plasmashellrc konsolerc dolphinrc kscreenlockerrc; do
+    [ -f "$HOME/.config/$f" ] && cp -p "$HOME/.config/$f" "$STAGE_DIR/kde/" 2>/dev/null || true
+done
+for d in gtk-3.0 gtk-4.0; do
+    [ -d "$HOME/.config/$d" ] && cp -r "$HOME/.config/$d" "$STAGE_DIR/kde/" 2>/dev/null || true
+done
+[ -d "$HOME/.config/Nextcloud" ] && cp -r "$HOME/.config/Nextcloud" "$STAGE_DIR/nextcloud-client/" 2>/dev/null || true
+for prof in "$HOME"/.mozilla/firefox/*.default* "$HOME"/.mozilla/firefox/*.hermes; do
+    [ -d "$prof" ] || continue
+    mkdir -p "$STAGE_DIR/browser/$(basename "$prof")"
+    for f in places.sqlite logins.json key4.db prefs.js extensions.json cookies.sqlite webappsstore.sqlite; do
+        [ -f "$prof/$f" ] && cp -p "$prof/$f" "$STAGE_DIR/browser/$(basename "$prof")/" 2>/dev/null || true
+    done
+done
+if [ -d "$HOME/.var/app/md.obsidian.Obsidian/config/obsidian" ]; then
+    rsync -a --exclude Cache --exclude 'Code Cache' --exclude blob_storage --exclude 'Singleton*' \
+        "$HOME/.var/app/md.obsidian.Obsidian/config/obsidian/" "$STAGE_DIR/obsidian/" 2>/dev/null || true
+fi
+command -v flatpak >/dev/null 2>&1 && flatpak list --app --columns=application,name,version,branch > "$STAGE_DIR/flatpak-list.txt" 2>/dev/null || true
+command -v dnf >/dev/null 2>&1 && dnf repoquery --userinstalled --quiet > "$STAGE_DIR/dnf-userinstalled.txt" 2>/dev/null || true
+find "$STAGE_DIR" -xtype l -delete 2>/dev/null || true
 if (cd "$STAGE_DIR" && zip -r -q "$SYSTEM_TEMP" .); then
     mv "$SYSTEM_TEMP" "$SYSTEM_ZIP"
     if unzip -l "$SYSTEM_ZIP" > /dev/null 2>&1; then
@@ -247,6 +395,7 @@ if (cd "$STAGE_DIR" && zip -r -q "$SYSTEM_TEMP" .); then
 else
     rm -f "$SYSTEM_TEMP"
     log "WARNUNG: System-Backup fehlgeschlagen (Haupt-Backup intakt)"
+fi
 fi
 
 # Rotate: keep only newest MAX_BACKUPS versions (echter Platteninhalt, pfadsicher)
@@ -289,7 +438,13 @@ if [ "$SYSTEM_COUNT" -gt "$MAX_BACKUPS" ]; then
     done <<< "$OLDEST_SYSTEM"
 fi
 
-update_status "success" "$SIZE"
+# Marker nur bei echtem Lauf aktualisieren (Aenderungspruefung vergisst nichts)
+touch "$MARKER"
+if [ "$MAIN_CHANGED" = 1 ]; then
+    update_status "success" "$SIZE"
+else
+    update_status "success" "nur System/WebUI-Backup"
+fi
 
 FINAL_COUNT=$(count_backups)
 log "Backup completed successfully. Backups auf Platte: $FINAL_COUNT"

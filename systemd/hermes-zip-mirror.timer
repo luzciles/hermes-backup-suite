@@ -1,0 +1,9 @@
+[Unit]
+Description=Stuendlich hermes-Backups auf die zweite Platte spiegeln
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

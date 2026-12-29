@@ -1,0 +1,10 @@
+[Unit]
+Description=Zweitkopie der hermes-Backups auf die zweite Platte
+After=default.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/luzcile/hermes-zip-mirror.sh
+
+[Install]
+WantedBy=default.target
