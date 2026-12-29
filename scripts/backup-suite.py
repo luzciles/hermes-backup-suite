@@ -1729,6 +1729,7 @@ async function restoreTreePath(kind, key, path) {{
   await restoreTreePaths(kind, key, [path]);
 }}
 async function restoreTreePaths(kind, key, paths) {{
+  if (!paths || !paths.length) {{ alert('Nichts ausgewählt.'); return; }}
   if (kind === 'zip') await startJob('/api/restore-zip-files', {{ file: key, paths, dry_run: dryRun() }});
   else await startJob('/api/restore-sync-subdirs', {{ target: key, subdirs: paths, dry_run: dryRun() }});
 }}
