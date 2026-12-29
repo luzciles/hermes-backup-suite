@@ -1443,7 +1443,7 @@ def render_html():
     <button class="btn small" onclick="startJob('/api/restore-sync', {{target: '{t['key']}', dry_run: dryRun()}})">Komplett</button>
   </div>
 </div>
-<div class="tree" id="tree-sync-{t['key']}" hidden></div>"""
+<div class="tree" id="tree-sync-{re.sub(r'[^a-zA-Z0-9]', '_', t['key'])}" hidden></div>"""
     sections.append(f"""<details class="section">
   <summary>☁️ Nextcloud-Sync <span class="meta">— {len(SYNC_TARGETS)} Ziele, stündlich mit Änderungsprüfung</span>
   <span class="badge ok">✓ {sum(1 for t in SYNC_TARGETS if os.path.isdir(t['src']))}/{len(SYNC_TARGETS)} da</span></summary>
