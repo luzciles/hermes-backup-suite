@@ -67,49 +67,77 @@ ZIP_RES = {
 # Nextcloud-Sync-Ziele: key, Anzeigename, Quelle (Nextcloud), Ziel (Home), rsync-Flags
 SYNC_TARGETS = [
     {"key": "amethyst-config", "name": "Amethyst-Config",
+     "desc": "Mod-Profile, Listen & Einstellungen des Mod-Managers",
      "src": os.path.join(NC, "amethyst", "config"),
      "dst": os.path.join(HOME, ".config", "AmethystModManager"), "flags": ["--delete"]},
     {"key": "amethyst-share", "name": "Amethyst-Share",
+     "desc": "Daten & Zwischenspeicher des Mod-Managers",
      "src": os.path.join(NC, "amethyst", "share"),
      "dst": os.path.join(HOME, ".local", "share", "AmethystModManager"), "flags": ["--delete"]},
     {"key": "amethyst-flatpak", "name": "Amethyst-Flatpak-Daten",
+     "desc": "Gesamte Daten des Amethyst-Flatpaks (ohne Cache)",
      "src": os.path.join(NC, "amethyst", "flatpak-data"),
      "dst": os.path.join(HOME, ".var", "app", "io.github.Amethyst.ModManager", "data"),
      "flags": ["--delete", "--exclude", "cache/"]},
     {"key": "games", "name": "Amethyst Games (Profile + aktive Mods)",
+     "desc": "Installierte Spiele & aktive Mods (Fallout 4, Starfield, …)",
      "src": os.path.join(NC, "amethyst", "games"),
      "dst": os.path.join(HOME, "Games", "Amethyst"), "flags": ["--delete"]},
     {"key": "prism", "name": "Prism Launcher (Minecraft-Instanzen)",
+     "desc": "Minecraft-Instanzen, Mods & Welten",
      "src": os.path.join(NC, "prism-launcher", "data"),
      "dst": os.path.join(HOME, ".var", "app", "org.prismlauncher.PrismLauncher", "data"),
      "flags": ["--delete"]},
     {"key": "mailcraft-files", "name": "Mailcraft (Konto-Dateien)",
+     "desc": "E-Mail-Konten & Nachrichten-Archive",
      "src": os.path.join(NC, "mailcraft", "files"),
      "dst": os.path.join(HOME, "Dokumente", "MailCraft Files"), "flags": ["--delete"]},
     {"key": "mailcraft-share", "name": "Mailcraft (Share)",
+     "desc": "Daten & Einstellungen des E-Mail-Clients",
      "src": os.path.join(NC, "mailcraft", "share"),
      "dst": os.path.join(HOME, ".local", "share", "mailcraft"), "flags": ["--delete"]},
     {"key": "steam", "name": "Steam-Userdata",
+     "desc": "Spiel-Einstellungen, Controller-Configs & Screenshots",
      "src": os.path.join(NC, "steam", "userdata"),
      "dst": os.path.join(HOME, ".local", "share", "Steam", "userdata"), "flags": []},
     {"key": "obsidian-vault", "name": "Obsidian-Vault",
+     "desc": "Notizen, Plugins & Workspace-Einstellungen",
      "src": os.path.join(NC, "obsidian-vault"),
      "dst": os.path.join(HOME, "Dokumente", "obsidian", "Torbens-Vault"), "flags": ["--delete"]},
     {"key": "dokumente", "name": "Dokumente",
+     "desc": "Eigene Dokumente (ohne MailCraft Files)",
      "src": os.path.join(NC, "dokumente"),
      "dst": os.path.join(HOME, "Dokumente"),
      "flags": ["--delete", "--exclude", "MailCraft Files/"]},
     {"key": "config", "name": "App-Configs (~/.config)",
+     "desc": "Einstellungen aller Anwendungen (ohne Cache)",
      "src": os.path.join(NC, "config"),
      "dst": os.path.join(HOME, ".config"), "flags": []},
     {"key": "appimages", "name": "AppImages",
+     "desc": "Tragbare Programme (Unsloth, LiquidFrames, …)",
      "src": os.path.join(NC, "appimages"),
      "dst": os.path.join(HOME, "AppImages"), "flags": ["--delete"]},
     {"key": "flatpak-data", "name": "Flatpak-Daten (alle Apps)",
+     "desc": "Nutzerdaten aller Flatpaks (ohne Cache)",
      "src": os.path.join(NC, "flatpak-data"),
      "dst": os.path.join(HOME, ".var", "app"), "flags": ["SPECIAL"]},
 ]
 TARGET_BY_KEY = {t["key"]: t for t in SYNC_TARGETS}
+
+SYNC_CATEGORIES = [
+    {"icon": "🎮", "title": "Spiele & Mods", "desc": "Amethyst, Mods & Spiele",
+     "members": ["amethyst-config", "amethyst-share", "amethyst-flatpak", "games"]},
+    {"icon": "💻", "title": "Programme & Daten", "desc": "Prism Launcher, AppImages & Flatpaks",
+     "members": ["prism", "appimages", "flatpak-data"]},
+    {"icon": "✉️", "title": "E-Mail", "desc": "Mailcraft-Konten & Nachrichten",
+     "members": ["mailcraft-files", "mailcraft-share"]},
+    {"icon": "🎮", "title": "Steam", "desc": "Steam-Einstellungen & Screenshots",
+     "members": ["steam"]},
+    {"icon": "📝", "title": "Obsidian", "desc": "Notizen & Einstellungen",
+     "members": ["obsidian-vault"]},
+    {"icon": "📁", "title": "Dokumente & Einstellungen", "desc": "Dokumente & App-Configs",
+     "members": ["dokumente", "config"]},
+]
 
 # Einzelprogramme: key, Anzeigename, Status-Prüfung (schnell), Restore-Funktion
 def _cmd_ok(cmd):
@@ -152,12 +180,24 @@ def _prog_appimages_status():
 
 
 PROGRAMS = [
-    {"key": "ktquant", "name": "ktquant (Radiance)", "status": _prog_ktquant_status},
-    {"key": "corespread", "name": "corespread", "status": _prog_corespread_status},
-    {"key": "chatterbox", "name": "Chatterbox-TTS", "status": _prog_chatterbox_status},
-    {"key": "esphome", "name": "ESPHome", "status": _prog_esphome_status},
-    {"key": "camofox", "name": "Camofox", "status": _prog_camofox_status},
-    {"key": "appimages", "name": "AppImages", "status": _prog_appimages_status},
+    {"key": "ktquant", "name": "ktquant (Radiance)", "icon": "⚡",
+     "desc": "Lokales LLM über Radiance/Docker — Startmenü-Buttons ktquant-m470-start/-stop",
+     "status": _prog_ktquant_status},
+    {"key": "corespread", "name": "corespread", "icon": "🧵",
+     "desc": "Verteilt die CPU-Last von Spielen auf alle Kerne",
+     "status": _prog_corespread_status},
+    {"key": "chatterbox", "name": "Chatterbox-TTS", "icon": "🔊",
+     "desc": "Lokale Text-zu-Sprache (TTS) als eigener Dienst",
+     "status": _prog_chatterbox_status},
+    {"key": "esphome", "name": "ESPHome", "icon": "📡",
+     "desc": "Firmware-Tool für ESP32/ESP8266-Sensoren (z. B. Begonie-Licht)",
+     "status": _prog_esphome_status},
+    {"key": "camofox", "name": "Camofox", "icon": "🥷",
+     "desc": "Anti-Detect-Browser für Web-Recherchen",
+     "status": _prog_camofox_status},
+    {"key": "appimages", "name": "AppImages", "icon": "📦",
+     "desc": "Tragbare Programme: Unsloth, LiquidFrames, Amethyst, …",
+     "status": _prog_appimages_status},
 ]
 PROGRAM_BY_KEY = {p["key"]: p for p in PROGRAMS}
 
@@ -288,19 +328,19 @@ ZIP_CATEGORIES = {
          "paths": ["hermes-webui/"], "expand": "hermes-webui/"},
     ],
     "system": [
-        {"icon": "🔑", "title": "Zugangsdaten", "desc": "SSH-Schlüssel & Geheimnisse",
+        {"icon": "🔑", "title": "Zugangsdaten", "desc": "SSH-Schlüssel & Geheimnisse — ohne diese kein GitHub-Zugang",
          "paths": ["ssh/", "secrets/"]},
-        {"icon": "⚙️", "title": "Dienste & Skripte", "desc": "Units, Skripte, local-bin",
+        {"icon": "⚙️", "title": "Dienste & Skripte", "desc": "Startprogramme, Timer & eigene Skripte — steuern alle Hintergrunddienste",
          "paths": ["systemd-user/", "scripts/", "local-bin/"]},
-        {"icon": "🖥️", "title": "Desktop & Config", "desc": "KDE, Nextcloud-Client, Anwendungen",
+        {"icon": "🖥️", "title": "Desktop & Config", "desc": "KDE-Einstellungen, Nextcloud-Client & Startmenü-Einträge",
          "paths": ["kde/", "nextcloud-client/", "configs/", "applications/"]},
-        {"icon": "📋", "title": "Listen & Gateway", "desc": "Flatpak-/DNF-Listen, tdai-Gateway-Config",
+        {"icon": "📋", "title": "Listen & Gateway", "desc": "Flatpak-/DNF-Listen & Speicher-Gateway-Config — zum Nachinstallieren",
          "paths": ["flatpak-list.txt", "dnf-userinstalled.txt", "tdai-gateway.yaml"]},
-        {"icon": "🗄️", "title": "MemoryCore-Patches", "desc": "Lokale Code-Patches",
+        {"icon": "🗄️", "title": "MemoryCore-Patches", "desc": "Kleine Korrekturen am Speicher-Code — ohne sie startet der Speicher nicht",
          "paths": ["memorycore-local/"]},
-        {"icon": "🌐", "title": "Browser", "desc": "Firefox-Profile & Schlüssel",
+        {"icon": "🌐", "title": "Browser", "desc": "Firefox-Profile & Schlüsseldateien",
          "paths": ["browser/"]},
-        {"icon": "📝", "title": "Obsidian", "desc": "App-Config & Einstellungen",
+        {"icon": "📝", "title": "Obsidian", "desc": "App-Einstellungen & Addons",
          "paths": ["obsidian/"]},
     ],
 }
@@ -352,8 +392,19 @@ def run_cmd_stream(cmd, dry_run=False):
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, bufsize=1)
     if proc.stdout is not None:
-        for line in proc.stdout:
-            _append_line(line.rstrip())
+        buf = ""
+        while True:
+            chunk = proc.stdout.read(4096)
+            if not chunk:
+                break
+            buf += chunk
+            parts = re.split(r"[\r\n]+", buf)
+            buf = parts.pop()
+            for part in parts:
+                if part.strip():
+                    _append_line(part.rstrip())
+        if buf.strip():
+            _append_line(buf.rstrip())
     return proc.wait()
 
 
@@ -595,7 +646,10 @@ def copy_selected(stage, kind, selected, dry_run=False):
 
 def restore_zip_files(path, kind, selected, dry_run=False):
     """Nur die ausgewählten Einträge eines ZIPs wiederherstellen."""
-    job_note(f"— {kind}-ZIP (Auswahl): {os.path.basename(path)} — {len(selected)} Einträge")
+    job_note(f"Backup gefunden: {os.path.basename(path)}")
+    job_note(f"— {kind}-ZIP (Auswahl): {len(selected)} Einträge")
+    job_note(f"Gesamt: {len(selected)} Einträge")
+    job_note("Daten werden kopiert …")
     ok, entries, _ = zip_listing(path)
     if not ok:
         job_note("  FEHLER: ZIP beschädigt")
@@ -614,7 +668,7 @@ def restore_zip_files(path, kind, selected, dry_run=False):
         return False
     stage = tempfile.mkdtemp(prefix="backup-suite-restore-")
     try:
-        if run_cmd_stream(["unzip", "-o", "-q", path, "-d", stage, *checked],
+        if run_cmd_stream(["unzip", "-o", path, "-d", stage, *checked],
                           dry_run) != 0:
             return False
         return copy_selected(stage, kind, checked, dry_run)
@@ -1038,6 +1092,10 @@ PAGE_TEMPLATE = """<!doctype html>
                 border-radius: 10px; padding: 14px; font-size: 12px;
                 line-height: 1.5; max-height: 420px; overflow-y: auto;
                 white-space: pre-wrap; word-break: break-all; }}
+  #jobprogress-wrap {{ height: 12px; background: #111; border: 1px solid #2a2a2a;
+                border-radius: 6px; overflow: hidden; margin: 8px 0 6px; }}
+  #jobprogress {{ height: 100%; width: 0%; background: #8ab4f8; transition: width .3s; }}
+  #jobstatus {{ color: #9aa0a6; font-size: 13px; margin-bottom: 8px; overflow-wrap: anywhere; }}
   #jobstate.ok {{ color: #6fd08c; }}
   #jobstate.bad {{ color: #f28b82; }}
   .empty {{ color: #9aa0a6; padding: 8px 0; }}
@@ -1062,6 +1120,10 @@ PAGE_TEMPLATE = """<!doctype html>
 
 <section id="jobsec" hidden>
   <h2>Job: <span id="jobtarget"></span> — <span id="jobstate">läuft…</span></h2>
+  <div id="jobprogress-wrap">
+    <div id="jobprogress"></div>
+  </div>
+  <div id="jobstatus">Wird gestartet …</div>
   <pre id="console"></pre>
 </section>
 
@@ -1107,11 +1169,42 @@ async function poll() {{
   let j;
   try {{ j = await (await fetch("/api/job")).json(); }}
   catch (e) {{ return; }}
-  $("console").textContent = (j.lines || []).join("\\n");
+  const lines = j.lines || [];
+  $("console").textContent = lines.join("\\n");
   $("console").scrollTop = $("console").scrollHeight;
+  updateProgress(lines);
   if (j.running) return;
   if (timer) {{ clearInterval(timer); timer = null; }}
   finish(j.ok === true);
+}}
+
+function updateProgress(lines) {{
+  const bar = $("jobprogress");
+  const status = $("jobstatus");
+  let pct = null, speed = "", file = "";
+  for (let i = lines.length - 1; i >= 0; i--) {{
+    const m = lines[i].match(/(\\d+)%\\s+([\\d.]+\\s*[KMGT]?B\\/s)/);
+    if (m) {{ pct = parseInt(m[1], 10); speed = m[2]; break; }}
+  }}
+  const total = lines.find(l => l.startsWith("Gesamt:"));
+  if (pct === null && total) {{
+    const n = parseInt(total.match(/Gesamt:\\s*(\\d+)/)[1], 10);
+    const done = lines.filter(l => l.startsWith("inflating:")).length;
+    if (n > 0) pct = Math.min(100, Math.round(done / n * 100));
+  }}
+  for (let i = lines.length - 1; i >= 0; i--) {{
+    if (lines[i].startsWith("» ") || lines[i].startsWith("  ") || /%/.test(lines[i])) continue;
+    if (lines[i] && !lines[i].startsWith("DRY-RUN")) {{ file = lines[i]; break; }}
+  }}
+  if (pct !== null) {{
+    bar.style.width = pct + "%";
+    status.textContent = pct + "%" + (speed ? " · " + speed : "") +
+      (file ? " · " + file : "") + " — Daten werden kopiert …";
+  }} else {{
+    bar.style.width = "0%";
+    const found = [...lines].reverse().find(l => l.startsWith("Backup gefunden:"));
+    status.textContent = found ? found : (file || "Wird gestartet …");
+  }}
 }}
 
 function appendLine(s) {{
@@ -1806,24 +1899,35 @@ def render_html():
     zip_section("webui", "🌐 WebUI-Backup", "hermes-webui Quellcode + Config")
     zip_section("system", "⚙️ System-Backup", "Units, Skripte, Patches, SSH, Browser, Listen")
 
-    rows = ""
-    for t in SYNC_TARGETS:
-        exists = os.path.isdir(t["src"])
-        rows += f"""<div class="row">
+    cat_html = ""
+    for cat in SYNC_CATEGORIES:
+        members = []
+        for key in cat["members"]:
+            t = TARGET_BY_KEY[key]
+            exists = os.path.isdir(t["src"])
+            members.append(f"""<div class="row">
   <div class="row-main">
     <span class="fname"><button class="chev" onclick="toggleTree('sync', '{t['key']}')">▸</button> {html.escape(t['name'])}</span>
-    <span class="fmeta">{disk_size(t['src']) if exists else 'fehlt'} · {html.escape(t['src'])}</span>
+    <span class="fmeta">{html.escape(t['desc'])} · {disk_size(t['src']) if exists else 'fehlt'}</span>
   </div>
   <div class="row-btns">
     <button class="btn small" onclick="browseSync('{t['key']}', '')">📂 Durchsuchen</button>
     <button class="btn small" onclick="startJob('/api/restore-sync', {{target: '{t['key']}', dry_run: dryRun()}})">Komplett</button>
   </div>
 </div>
-<div class="tree" id="tree-sync-{re.sub(r'[^a-zA-Z0-9]', '_', t['key'])}" hidden></div>"""
+<div class="tree" id="tree-sync-{re.sub(r'[^a-zA-Z0-9]', '_', t['key'])}" hidden></div>""")
+        cat_html += f"""<div class="tnode" style="padding-left:0">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">{cat['icon']}</span><span class="tname">{html.escape(cat['title'])}</span>
+  <span class="tmeta">{html.escape(cat['desc'])} · {len(cat['members'])} Ziele</span>
+</div>
+<div class="tchildren" hidden>
+{chr(10).join(members)}
+</div>"""
     sections.append(f"""<details class="section">
-  <summary>☁️ Nextcloud-Sync <span class="meta">— {len(SYNC_TARGETS)} Ziele, stündlich mit Änderungsprüfung</span>
+  <summary>☁️ Nextcloud-Sync <span class="meta">— {len(SYNC_TARGETS)} Ziele in {len(SYNC_CATEGORIES)} Kategorien, stündlich mit Änderungsprüfung</span>
   <span class="badge ok">✓ {sum(1 for t in SYNC_TARGETS if os.path.isdir(t['src']))}/{len(SYNC_TARGETS)} da</span></summary>
-  {rows}
+  {cat_html}
 </details>""")
 
     rows = ""
@@ -1834,8 +1938,8 @@ def render_html():
             status = "unbekannt"
         rows += f"""<div class="row">
   <div class="row-main">
-    <span class="fname">{html.escape(p['name'])}</span>
-    <span class="fmeta">{html.escape(status)}</span>
+    <span class="fname"><span class="icon">{p.get('icon', '🧩')}</span> {html.escape(p['name'])}</span>
+    <span class="fmeta">{html.escape(p.get('desc', ''))} · {html.escape(status)}</span>
   </div>
   <div class="row-btns">
     <button class="btn small" onclick="startJob('/api/restore-program', {{program: '{p['key']}', dry_run: dryRun()}})">Wiederherstellen</button>
