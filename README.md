@@ -10,7 +10,8 @@ Built for a single-user Linux desktop where the entire AI setup (agent config, s
 |---|---|
 | `scripts/hermes-auto-backup.sh` | Hourly full backup (`hermes backup -o …zip`), rename to `hermes-backup-DD.MM.YYYY_HH:MM.zip`, ZIP integrity check, rotation (keep newest 14), desktop notification, status JSON |
 | `scripts/hermes-backup-dashboard.py` | Every 5 minutes: re-scans the backup directory **from disk** and regenerates a static HTML overview (no phantom entries possible) |
-| `scripts/hermes-backup-web.py` | Local web dashboard on `127.0.0.1:8789` with a **Restore button per backup** (safety snapshot → `hermes import --force` → gateway restart, streamed live into the browser) |
+| `scripts/backup-suite.py` | **Backup Suite**: standalone (stdlib only) app on `127.0.0.1:8789` — accordion view per backup type, detail views, check + restore-all without Hermes, desktop notifications. Supersedes `hermes-backup-web.py` |
+| `scripts/hermes-backup-web.py` | Legacy web dashboard on `127.0.0.1:8789` (superseded by `backup-suite.py`; kept for reference) |
 | `scripts/hermes-backup-launcher.sh` | Idempotent launcher for the start-menu entry: starts the web server only if it isn't running, then opens the browser |
 | `systemd/*.service`, `*.timer` | User timers: hourly backup + hourly Amethyst/Prism/Mailcraft/Steam/Obsidian-Vault/Flatpak/Dokumente/Config Nextcloud sync + hourly 2nd-disk mirror of hermes zips (all with change detection — skipped when nothing changed), 5-minute static dashboard refresh (Werkbank via Nextcloud client) |
 | `desktop/hermes-backup-dashboard.desktop` | Start-menu entry "Hermes Backup Dashboard" |
@@ -52,7 +53,8 @@ hermes-backup-suite/
 ├── scripts/
 │   ├── hermes-auto-backup.sh        # hourly backup + rotation + status
 │   ├── hermes-backup-dashboard.py   # static HTML refresh (5 min timer)
-│   ├── hermes-backup-web.py         # live dashboard + restore endpoint
+│   ├── backup-suite.py              # Backup Suite app (accordion, check, restore-all, no Hermes)
+│   ├── hermes-backup-web.py         # legacy live dashboard (superseded by backup-suite.py)
 │   ├── hermes-backup-launcher.sh    # start-menu launcher
 │   ├── werkbank-nextcloud-sync.sh   # hourly Amethyst/Prism/Mailcraft/Steam/Obsidian-Vault/Flatpak/Dokumente/Config sync (change-checked; Werkbank via Nextcloud-Client)
 │   └── hermes-zip-mirror.sh         # hourly 2nd-disk mirror of hermes zips (only when new zips appeared)

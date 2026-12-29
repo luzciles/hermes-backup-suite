@@ -7,8 +7,9 @@ set -u
 
 PORT=8789
 URL="http://127.0.0.1:${PORT}/"
-SERVER="$HOME/hermes-backup-web.py"
-LOG="$HOME/.hermes-backup-web.log"
+# Die Backup Suite ersetzt die alte Web-UI auf demselben Port.
+SERVER="$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite.py"
+LOG="$HOME/.backup-suite.log"
 
 ping() { curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:${PORT}/api/ping"; }
 
