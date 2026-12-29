@@ -734,7 +734,7 @@ def restore_tencentdb(zip_path, dry_run=False):
     """TencentDB komplett: Daten aus dem Hermes-Backup, Gateway-Config &
     Code-Patches aus dem neuesten System-Backup — alles in einem Job."""
     job_note("TencentDB komplett: Daten aus Hermes-Backup")
-    if not restore_zip_files(zip_path, ["tencentdb/"], dry_run):
+    if not restore_zip_files(zip_path, "hermes", ["tencentdb/"], dry_run):
         return False
     try:
         sys_zips = sorted(f for f in os.listdir(BACKUP_DIR)
@@ -745,7 +745,7 @@ def restore_tencentdb(zip_path, dry_run=False):
         job_note("Kein System-Backup gefunden — Gateway & Patches übersprungen")
         return True
     job_note(f"TencentDB komplett: Gateway & Patches aus {sys_zips[-1]}")
-    return restore_zip_files(os.path.join(BACKUP_DIR, sys_zips[-1]),
+    return restore_zip_files(os.path.join(BACKUP_DIR, sys_zips[-1]), "system",
                              ["tdai-gateway.yaml", "memorycore-local/"], dry_run)
 
 
