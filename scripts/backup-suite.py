@@ -1105,10 +1105,18 @@ function goPrefix(p) {{
   if (view.kind === 'zip') browse('zip', view.file, p);
   else browseSync(view.key, p);
 }}
-function goParent() {{
+function goBack() {{
   const parts = view.prefix.split('/').filter(Boolean);
-  parts.pop();
-  goPrefix(parts.length ? parts.join('/') + '/' : '');
+  if (parts.length) {{
+    parts.pop();
+    goPrefix(parts.length ? parts.join('/') + '/' : '');
+  }} else {{
+    closeDetail();
+  }}
+}}
+function closeDetail() {{
+  $("detail").hidden = true;
+  window.scrollTo({{ top: 0, behavior: 'smooth' }});
 }}
 
 function renderView(j) {{
@@ -1117,7 +1125,7 @@ function renderView(j) {{
   if (j.kind === 'zip') {{
     html += crumbsHtml('📦 ' + j.name, j.prefix);
     html += "<div class='toolbar'>";
-    if (j.prefix) html += "<button class='btn small' onclick='goParent()'>← Zurück</button>";
+    html += "<button class='btn small' onclick='goBack()' title='Eine Ebene zurück / zur Übersicht'>← Zurück</button>";
     html += "<input type='search' placeholder='🔍 Filter…' oninput='filterRows(this.value)'>";
     html += "<span style='color:#9aa0a6;font-size:12px'>" + j.count + " Dateien gesamt · " +
             (j.integrity ? "✓ Integrität OK" : "✘ INTEGRITÄT FEHLER") + "</span>";
@@ -1143,7 +1151,7 @@ function renderView(j) {{
   }} else {{
     html += crumbsHtml('☁️ ' + j.name, j.prefix);
     html += "<div class='toolbar'>";
-    if (j.prefix) html += "<button class='btn small' onclick='goParent()'>← Zurück</button>";
+    html += "<button class='btn small' onclick='goBack()' title='Eine Ebene zurück / zur Übersicht'>← Zurück</button>";
     html += "<input type='search' placeholder='🔍 Filter…' oninput='filterRows(this.value)'>";
     html += "<span style='color:#9aa0a6;font-size:12px'>" + j.size + " · " + (j.count ?? '—') + " Dateien · neueste: " + j.newest + "</span>";
     html += "</div>";
