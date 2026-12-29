@@ -16,6 +16,8 @@ START_EPOCH=$(date +%s)
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG"; }
 
+notify() { notify-send -t 5000 "$1" "$2" 2>/dev/null || true; }
+
 write_status() { # $1 = status (running|success|error), $2 = detail
     python3 - "$STATUS" "$1" "$2" "$(( $(date +%s) - START_EPOCH ))" <<'PYEOF'
 import json, sys
@@ -55,11 +57,14 @@ fi
 mkdir -p "$DST"
 write_status running "Spiegelung"
 log "Spiegelung gestartet"
+notify "Zweitkopie" "Spiegelung auf die zweite Platte gestartet"
 if ! rsync -a --delete --progress --info=stats1 "$SRC/" "$DST/" >> "$LOG" 2>&1; then
     log "FEHLER: Spiegelung fehlgeschlagen"
+    notify "Zweitkopie Fehler" "Spiegelung fehlgeschlagen"
     write_status error "Spiegelung fehlgeschlagen"
     exit 1
 fi
 touch "$MARKER"
 write_status success "Spiegelung abgeschlossen"
+notify "Zweitkopie" "Spiegelung abgeschlossen"
 log "Spiegelung fertig"

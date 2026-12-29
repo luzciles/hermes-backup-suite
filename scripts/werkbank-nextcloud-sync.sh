@@ -26,6 +26,8 @@ SKIPPED=0
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG"; }
 
+notify() { notify-send -t 5000 "$1" "$2" 2>/dev/null || true; }
+
 write_status() { # $1 = status (success|error), $2 = detail
     python3 - "$STATUS" "$1" "$2" "$(( $(date +%s) - START_EPOCH ))" <<'PYEOF'
 import json, sys
@@ -63,7 +65,7 @@ json.dump(data, open(path, "w"), indent=2)
 PYEOF
 }
 
-fail() { log "FEHLER: $1"; write_status error "$1"; exit 1; }
+fail() { log "FEHLER: $1"; notify "Nextcloud-Sync Fehler" "$1"; write_status error "$1"; exit 1; }
 
 # Dry-Run-Gegenpruefung: gibt 0 zurueck, wenn rsync etwas uebertragen oder
 # loeschen wuerde, 1 wenn alles bereits synchron ist.
@@ -157,7 +159,9 @@ fi
 
 if [ "$SKIPPED" -gt 0 ]; then
     log "Sync fertig ($SKIPPED Bloecke unveraendert uebersprungen)"
+    notify "Nextcloud-Sync" "Sync fertig ($SKIPPED Bloecke unveraendert)"
 else
     log "Sync fertig"
+    notify "Nextcloud-Sync" "Sync erfolgreich abgeschlossen"
 fi
 write_status success "Amethyst + Prism + Mailcraft + Steam + Obsidian-Vault + Flatpak-Daten + Dokumente + Config synchronisiert ($SKIPPED Bloecke unveraendert, Werkbank via Nextcloud-Client)"

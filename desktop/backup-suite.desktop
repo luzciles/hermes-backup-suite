@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Backup Suite
+Comment=Alle Sicherungen anzeigen, prüfen und wiederherstellen (ohne Hermes)
+Exec=/home/luzcile/Werkbank/hermes-backup-suite/scripts/backup-suite-launcher.sh
+Icon=drive-harddisk
+Terminal=false
+Categories=Utility;System;

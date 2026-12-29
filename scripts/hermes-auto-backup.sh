@@ -331,6 +331,8 @@ cp "$HOME/hermes-auto-backup.sh" "$HOME/kicoding-nextcloud-sync.sh" \
    "$HOME/werkbank-nextcloud-sync.sh" "$HOME/hermes-zip-mirror.sh" \
    "$HOME/hermes-backup-dashboard.py" "$HOME/hermes-backup-launcher.sh" \
    "$HOME/hermes-backup-web.py" "$HOME/ai-security-scan.py" \
+   "$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite.py" \
+   "$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite-launcher.sh" \
    "$HOME/ai-daily-scan.sh" "$STAGE_DIR/scripts/" 2>/dev/null || true
 cp "$HOME/.local/bin/camofox_search" "$HOME/.local/bin/corespread-ui-launch" \
    "$HOME/.local/bin/ktquant-m470-start" "$HOME/.local/bin/ktquant-m470-stop" \

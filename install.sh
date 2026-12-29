@@ -17,16 +17,21 @@ cp -v "$HERE/scripts/hermes-backup-web.py"       "$HOME/hermes-backup-web.py"
 cp -v "$HERE/scripts/hermes-backup-launcher.sh"  "$HOME/hermes-backup-launcher.sh"
 cp -v "$HERE/scripts/werkbank-nextcloud-sync.sh" "$HOME/werkbank-nextcloud-sync.sh"
 cp -v "$HERE/scripts/hermes-zip-mirror.sh"       "$HOME/hermes-zip-mirror.sh"
-chmod +x "$HOME/hermes-auto-backup.sh" "$HOME/hermes-backup-launcher.sh" "$HOME/werkbank-nextcloud-sync.sh" "$HOME/hermes-zip-mirror.sh"
+# backup-suite.py liegt bereits im Repo (dieses Skript kopiert nur, wenn
+# install.sh aus einem anderen Verzeichnis läuft)
+[ "$HERE/scripts/backup-suite.py" -ef "$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite.py" ] \
+  || cp -v "$HERE/scripts/backup-suite.py" "$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite.py"
+chmod +x "$HOME/hermes-auto-backup.sh" "$HOME/hermes-backup-launcher.sh" "$HOME/werkbank-nextcloud-sync.sh" "$HOME/hermes-zip-mirror.sh" "$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite.py"
 
 # 2) Launcher in PATH for the desktop entry
 mkdir -p "$HOME/.local/bin"
 cp -v "$HERE/scripts/hermes-backup-launcher.sh" "$HOME/.local/bin/hermes-backup-dashboard"
 chmod +x "$HOME/.local/bin/hermes-backup-dashboard"
 
-# 3) Desktop entry
+# 3) Desktop entries
 mkdir -p "$HOME/.local/share/applications"
 cp -v "$HERE/desktop/hermes-backup-dashboard.desktop" "$HOME/.local/share/applications/"
+cp -v "$HERE/desktop/backup-suite.desktop" "$HOME/.local/share/applications/"
 command -v update-desktop-database >/dev/null 2>&1 \
   && update-desktop-database "$HOME/.local/share/applications" || true
 
@@ -44,6 +49,6 @@ systemctl --user enable --now hermes-zip-mirror.timer       || true
 "$HOME/.local/bin/hermes-backup-dashboard" >/dev/null 2>&1 || true
 
 echo
-echo "Done. 'Hermes Backup Dashboard' is now in the application menu."
+echo "Done. 'Hermes Backup Dashboard' and 'Backup Suite' are now in the application menu."
 echo "Web dashboard: http://127.0.0.1:8789/"
 echo "Timers: systemctl --user status hermes-backup.timer hermes-backup-dashboard.timer"
