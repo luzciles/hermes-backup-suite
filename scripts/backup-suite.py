@@ -7,20 +7,29 @@ mit Inhalt/Umfang, Prüfung aller Quellen und Wiederherstellung — komplett
 ohne Hermes. `hermes import` wird nur als letzter Schritt genutzt, falls die
 Hermes-Binary vorhanden ist.
 
+Granularität (wie Veeam): Wiederherstellung auf drei Ebenen —
+  1. ganzes Backup (ZIP / Sync-Ziel / Programm),
+  2. einzelne Dateien/Ordner aus ZIPs (inkl. „nur Sessions"),
+  3. einzelne Unterordner aus Nextcloud-Sync-Zielen (z. B. nur ein Spiel).
+
 Endpoints:
   GET  /            Dashboard (Live-Scan aller Sicherungsquellen)
   GET  /api/ping    Health-Check
   GET  /api/job     Status des laufenden Jobs (Prüfung/Restore)
-  GET  /api/detail  Detailansicht: kind=zip&file=... oder kind=sync&target=...
+  GET  /api/detail  Detailansicht: kind=zip&file=...[&prefix=...] oder kind=sync&target=...
   POST /api/check   Alle Quellen prüfen (Job mit Live-Log)
   POST /api/restore-all  Alles wiederherstellen (Job; {"dry_run": true} möglich)
   POST /api/restore      Einzelnes hermes-backup-*.zip wiederherstellen
   POST /api/restore-zip  Einzelnes hermes-webui-/hermes-system-*.zip
-  POST /api/restore-sync Einzelnes Nextcloud-Sync-Ziel zurückspielen
+  POST /api/restore-zip-files  Ausgewählte Dateien/Ordner aus einem ZIP
+  POST /api/restore-sync  Einzelnes Nextcloud-Sync-Ziel zurückspielen
+  POST /api/restore-sync-subdirs  Ausgewählte Unterordner eines Sync-Ziels
+  POST /api/restore-program  Einzelnes Programm wiederherstellen
 
 Sicherheit: Bindung nur an 127.0.0.1 — keine Netzwerk-Zugriffe von außen,
 deshalb keine Authentifizierung. Dateinamen werden strikt gegen die
-ZIP-Muster validiert; Sync-Ziele kommen aus einer festen Tabelle.
+ZIP-Muster validiert, Pfade gegen die echte ZIP-Inhaltsliste bzw. die
+Quellordner geprüft (kein `..`, keine absoluten Pfade).
 """
 import html
 import json
@@ -44,6 +53,8 @@ MIRROR_STATUS_FILE = os.path.join(HOME, ".hermes-zip-mirror-status.json")
 STATE_DB = os.path.join(HOME, ".hermes", "state.db")
 SNAPSHOT_DIR = os.path.join(HOME, ".hermes", "pre-restore-snapshots")
 MEMORYCORE_DIR = os.path.join(HOME, "Werkbank", "tencentdb-agent-memory", "repo", "MemoryCore")
+CORESPREAD_DIR = os.path.join(HOME, "Werkbank", "kicoding", "projekte Hermes AGent",
+                              "Programm um CPU Last von Spielen auf alle kerne zu verteilen")
 MAX_BACKUPS = 14
 PORT = 8789
 
@@ -91,11 +102,64 @@ SYNC_TARGETS = [
     {"key": "config", "name": "App-Configs (~/.config)",
      "src": os.path.join(NC, "config"),
      "dst": os.path.join(HOME, ".config"), "flags": []},
+    {"key": "appimages", "name": "AppImages",
+     "src": os.path.join(NC, "appimages"),
+     "dst": os.path.join(HOME, "AppImages"), "flags": ["--delete"]},
     {"key": "flatpak-data", "name": "Flatpak-Daten (alle Apps)",
      "src": os.path.join(NC, "flatpak-data"),
      "dst": os.path.join(HOME, ".var", "app"), "flags": ["SPECIAL"]},
 ]
 TARGET_BY_KEY = {t["key"]: t for t in SYNC_TARGETS}
+
+# Einzelprogramme: key, Anzeigename, Status-Prüfung (schnell), Restore-Funktion
+def _cmd_ok(cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=15).returncode == 0
+    except Exception:
+        return False
+
+
+def _prog_ktquant_status():
+    img = _cmd_ok(["docker", "image", "inspect", "stilldeadcode/radiance:2.13.0"])
+    start = os.path.isfile(os.path.join(HOME, ".local", "bin", "ktquant-m470-start"))
+    return f"Image 2.13.0: {'vorhanden' if img else 'FEHLT'} · Start-Skript: {'da' if start else 'FEHLT'}"
+
+
+def _prog_corespread_status():
+    return "installiert" if os.path.isfile(os.path.join(HOME, ".local", "bin", "corespread")) else "FEHLT"
+
+
+def _prog_chatterbox_status():
+    ok = os.path.isfile(os.path.join(HOME, "Werkbank", "chatterbox-tts", ".venv", "bin", "python")) \
+        and os.path.isdir(os.path.join(HOME, "Werkbank", "chatterbox-tts", "server-repo"))
+    return "installiert" if ok else "FEHLT"
+
+
+def _prog_esphome_status():
+    return "installiert" if os.path.isfile(os.path.join(HOME, ".local", "share", "esphome-venv", "bin", "esphome")) else "FEHLT"
+
+
+def _prog_camofox_status():
+    return "installiert" if os.path.isfile(os.path.join(HOME, ".local", "bin", "camofox_search")) else "FEHLT"
+
+
+def _prog_appimages_status():
+    try:
+        n = len([f for f in os.listdir(os.path.join(HOME, "AppImages")) if f.endswith(".appimage")])
+        return f"{n} AppImages"
+    except OSError:
+        return "FEHLT"
+
+
+PROGRAMS = [
+    {"key": "ktquant", "name": "ktquant (Radiance)", "status": _prog_ktquant_status},
+    {"key": "corespread", "name": "corespread", "status": _prog_corespread_status},
+    {"key": "chatterbox", "name": "Chatterbox-TTS", "status": _prog_chatterbox_status},
+    {"key": "esphome", "name": "ESPHome", "status": _prog_esphome_status},
+    {"key": "camofox", "name": "Camofox", "status": _prog_camofox_status},
+    {"key": "appimages", "name": "AppImages", "status": _prog_appimages_status},
+]
+PROGRAM_BY_KEY = {p["key"]: p for p in PROGRAMS}
 
 _job = {"running": False, "kind": None, "target": None, "lines": [], "done": None, "ok": None}
 _job_lock = threading.Lock()
@@ -234,6 +298,13 @@ def scan_zips(kind):
     return items[:MAX_BACKUPS]
 
 
+def safe_rel(rel):
+    """Relativer Pfad ohne `..`, ohne absoluten Pfad, ohne leere Teile."""
+    if not rel or os.path.isabs(rel) or ".." in rel.split("/"):
+        return False
+    return all(part not in ("", ".") for part in rel.split("/"))
+
+
 # ---------- Job-System ----------
 
 def _append_line(text):
@@ -318,6 +389,11 @@ def run_check(dry_run=False):
             ok = False
             continue
         job_note(f"OK: {t['name']}: {disk_size(t['src'])} in {t['src']}")
+    for p in PROGRAMS:
+        try:
+            job_note(f"INFO: Programm {p['name']}: {p['status']()}")
+        except Exception as exc:  # noqa: BLE001
+            job_note(f"INFO: Programm {p['name']}: Status unbekannt ({exc})")
     if os.path.isdir(MIRROR_DIR):
         n = len([f for f in os.listdir(MIRROR_DIR) if f.startswith("hermes-") and f.endswith(".zip")])
         job_note(f"OK: Zweitkopie: {n} ZIPs auf der zweiten Platte")
@@ -342,10 +418,15 @@ def restore_sync_target(t, dry_run=False):
                            t["src"] + "/", t["dst"] + "/"], dry_run) == 0
 
 
-def restore_flatpak_data(dry_run=False):
-    src = os.path.join(NC, "flatpak-data")
-    if not os.path.isdir(src):
-        job_note("  übersprungen: Flatpak-Kopie fehlt")
+def restore_flatpak_app(app, dry_run=False):
+    """Einzelne Flatpak-App nach Prüfung wiederherstellen (Verdikt-Logik)."""
+    app_dir = os.path.join(NC, "flatpak-data", app)
+    if not os.path.isdir(app_dir):
+        job_note(f"  übersprungen: {app} (Backup fehlt)")
+        return True
+    count = file_count(app_dir)
+    if not count:
+        job_note(f"  skip: {app} (Backup leer)")
         return True
     try:
         installed = set(subprocess.run(
@@ -353,89 +434,173 @@ def restore_flatpak_data(dry_run=False):
             capture_output=True, text=True, timeout=30).stdout.split())
     except Exception:
         installed = None
-    all_ok = True
+    if installed is not None and app not in installed:
+        job_note(f"  skip: {app} (Flatpak nicht installiert)")
+        return True
+    local = os.path.join(HOME, ".var", "app", app)
+    if os.path.isdir(local) and os.listdir(local):
+        job_note(f"  WARNUNG: {app} — lokale Daten vorhanden, nicht überschrieben")
+        return True
+    job_note(f"  restore: {app}")
+    return run_cmd_stream(["rsync", "-a", "--progress", app_dir + "/", local + "/"],
+                          dry_run) == 0
+
+
+def restore_flatpak_data(dry_run=False):
+    src = os.path.join(NC, "flatpak-data")
+    if not os.path.isdir(src):
+        job_note("  übersprungen: Flatpak-Kopie fehlt")
+        return True
+    ok = True
     for app in sorted(os.listdir(src)):
-        app_dir = os.path.join(src, app)
-        if not os.path.isdir(app_dir):
+        if os.path.isdir(os.path.join(src, app)) and not restore_flatpak_app(app, dry_run):
+            ok = False
+    return ok
+
+
+def restore_sync_subdirs(t, subdirs, dry_run=False):
+    """Nur die ausgewählten Unterordner eines Sync-Ziels zurückspielen."""
+    job_note(f"— {t['name']} (nur Unterordner): {t['src']} → {t['dst']}")
+    if t["flags"] == ["SPECIAL"]:
+        ok = True
+        for sub in subdirs:
+            if safe_rel(sub) and not restore_flatpak_app(sub, dry_run):
+                ok = False
+        return ok
+    ok = True
+    for sub in subdirs:
+        if not safe_rel(sub):
+            job_note(f"  übersprungen: ungültiger Pfad {sub!r}")
+            ok = False
             continue
-        count = file_count(app_dir)
-        local = os.path.join(HOME, ".var", "app", app)
-        local_exists = os.path.isdir(local) and bool(os.listdir(local))
-        if not count:
-            job_note(f"  skip: {app} (Backup leer)")
-        elif installed is not None and app not in installed:
-            job_note(f"  skip: {app} (Flatpak nicht installiert)")
-        elif local_exists:
-            job_note(f"  WARNUNG: {app} — lokale Daten vorhanden, nicht überschrieben")
+        src = os.path.join(t["src"], sub)
+        dst = os.path.join(t["dst"], sub)
+        if not os.path.isdir(src):
+            job_note(f"  übersprungen: {sub} (Quelle fehlt)")
+            continue
+        job_note(f"  {sub}")
+        os.makedirs(dst, exist_ok=True)
+        if run_cmd_stream(["rsync", "-a", "--progress", src + "/", dst + "/"], dry_run) != 0:
+            ok = False
+    return ok
+
+
+def system_dest(rel):
+    """Zielpfad für einen Eintrag im System-ZIP (None = kein Ziel)."""
+    if rel == "tdai-gateway.yaml":
+        return os.path.join(MEMORYCORE_DIR, "tdai-gateway.yaml") if os.path.isdir(MEMORYCORE_DIR) else None
+    if rel in ("flatpak-list.txt", "dnf-userinstalled.txt"):
+        return None
+    for prefix, base in (("systemd-user/", os.path.join(HOME, ".config", "systemd", "user")),
+                         ("scripts/", HOME),
+                         ("local-bin/", os.path.join(HOME, ".local", "bin")),
+                         ("configs/lsfg-vk/", os.path.join(HOME, ".config", "lsfg-vk")),
+                         ("configs/liquidframes/", os.path.join(HOME, ".config", "liquidframes")),
+                         ("applications/", os.path.join(HOME, ".local", "share", "applications")),
+                         ("ssh/", os.path.join(HOME, ".ssh")),
+                         ("kde/", os.path.join(HOME, ".config")),
+                         ("nextcloud-client/", os.path.join(HOME, ".config", "Nextcloud")),
+                         ("obsidian/", os.path.join(HOME, ".var", "app", "md.obsidian.Obsidian", "config", "obsidian")),
+                         ("memorycore-local/", MEMORYCORE_DIR)):
+        if rel.startswith(prefix):
+            if prefix == "memorycore-local/" and not os.path.isdir(MEMORYCORE_DIR):
+                return None
+            return os.path.join(base, rel[len(prefix):])
+    if rel.startswith("browser/"):
+        parts = rel.split("/", 2)
+        if len(parts) >= 2:
+            return os.path.join(HOME, ".mozilla", "firefox", parts[1],
+                                parts[2] if len(parts) > 2 else "")
+    if rel == "secrets/hermes.env":
+        return os.path.join(HOME, ".hermes", ".env")
+    return None
+
+
+def copy_selected(stage, kind, selected, dry_run=False):
+    """Ausgewählte ZIP-Einträge (Dateien/Ordner) aus dem Staging-Ordner kopieren."""
+    ok = True
+    for rel in selected:
+        src = os.path.join(stage, rel.rstrip("/"))
+        if kind == "hermes":
+            dst = os.path.join(HOME, ".hermes", rel.rstrip("/"))
+        elif kind == "webui":
+            dst = os.path.join(HOME, rel.rstrip("/"))
+        elif kind == "system":
+            dst = system_dest(rel.rstrip("/"))
+            if dst is None:
+                job_note(f"  übersprungen: {rel} (nur Liste / kein Ziel)")
+                continue
         else:
-            job_note(f"  restore: {app}")
-            if run_cmd_stream(["rsync", "-a", "--progress", app_dir + "/", local + "/"],
-                              dry_run) != 0:
-                all_ok = False
-    return all_ok
+            return False
+        if not os.path.exists(src):
+            job_note(f"  übersprungen: {rel} (nicht entpackt)")
+            continue
+        job_note(f"  {rel} → {dst}")
+        if dry_run:
+            continue
+        try:
+            if os.path.isdir(src):
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+            else:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst)
+        except OSError as exc:
+            job_note(f"  FEHLER beim Kopieren von {rel}: {exc}")
+            ok = False
+    if kind == "system" and not dry_run:
+        key = os.path.join(HOME, ".ssh", "id_ed25519")
+        if os.path.isfile(key):
+            os.chmod(key, 0o600)
+        subprocess.run(["systemctl", "--user", "daemon-reload"],
+                       capture_output=True, timeout=30)
+    return ok
 
 
-def restore_system_zip(path, dry_run=False):
-    job_note(f"— System-ZIP: {os.path.basename(path)}")
+def restore_zip_files(path, kind, selected, dry_run=False):
+    """Nur die ausgewählten Einträge eines ZIPs wiederherstellen."""
+    job_note(f"— {kind}-ZIP (Auswahl): {os.path.basename(path)} — {len(selected)} Einträge")
+    ok, entries, _ = zip_listing(path)
+    if not ok:
+        job_note("  FEHLER: ZIP beschädigt")
+        return False
+    valid = {e[0] for e in entries}
+    checked = []
+    for rel in selected:
+        if rel in valid:
+            checked.append(rel)
+        elif rel.endswith("/") and any(e.startswith(rel) for e in valid):
+            checked.append(rel)
+        else:
+            job_note(f"  übersprungen: {rel} (nicht im ZIP)")
+    if not checked:
+        job_note("  Keine gültigen Einträge ausgewählt")
+        return False
     stage = tempfile.mkdtemp(prefix="backup-suite-restore-")
     try:
-        if run_cmd_stream(["unzip", "-o", "-q", path, "-d", stage], dry_run) != 0:
+        if run_cmd_stream(["unzip", "-o", "-q", path, "-d", stage, *checked],
+                          dry_run) != 0:
             return False
-        plan = [
-            ("systemd-user", os.path.join(HOME, ".config", "systemd", "user")),
-            ("scripts", HOME),
-            ("local-bin", os.path.join(HOME, ".local", "bin")),
-            ("configs/lsfg-vk", os.path.join(HOME, ".config", "lsfg-vk")),
-            ("configs/liquidframes", os.path.join(HOME, ".config", "liquidframes")),
-            ("applications", os.path.join(HOME, ".local", "share", "applications")),
-            ("ssh", os.path.join(HOME, ".ssh")),
-            ("kde", os.path.join(HOME, ".config")),
-            ("nextcloud-client", os.path.join(HOME, ".config", "Nextcloud")),
-            ("obsidian", os.path.join(HOME, ".var", "app", "md.obsidian.Obsidian", "config", "obsidian")),
-        ]
-        for rel, dst in plan:
-            s = os.path.join(stage, rel)
-            if os.path.isdir(s):
-                job_note(f"  {rel} → {dst}")
-                if not dry_run:
-                    shutil.copytree(s, dst, dirs_exist_ok=True)
-        if not dry_run and os.path.isfile(os.path.join(HOME, ".ssh", "id_ed25519")):
-            os.chmod(os.path.join(HOME, ".ssh", "id_ed25519"), 0o600)
-        if os.path.isfile(os.path.join(stage, "secrets", "hermes.env")):
-            job_note("  secrets/hermes.env → ~/.hermes/.env")
-            if not dry_run:
-                os.makedirs(os.path.join(HOME, ".hermes"), exist_ok=True)
-                shutil.copy2(os.path.join(stage, "secrets", "hermes.env"),
-                             os.path.join(HOME, ".hermes", ".env"))
-        browser = os.path.join(stage, "browser")
-        if os.path.isdir(browser):
-            for prof in sorted(os.listdir(browser)):
-                dst = os.path.join(HOME, ".mozilla", "firefox", prof)
-                job_note(f"  browser/{prof} → {dst}")
-                if not dry_run:
-                    shutil.copytree(os.path.join(browser, prof), dst, dirs_exist_ok=True)
-        if os.path.isdir(MEMORYCORE_DIR):
-            if os.path.isfile(os.path.join(stage, "tdai-gateway.yaml")):
-                job_note("  tdai-gateway.yaml → MemoryCore")
-                if not dry_run:
-                    shutil.copy2(os.path.join(stage, "tdai-gateway.yaml"),
-                                 os.path.join(MEMORYCORE_DIR, "tdai-gateway.yaml"))
-            mc = os.path.join(stage, "memorycore-local")
-            if os.path.isdir(mc):
-                job_note("  memorycore-local → MemoryCore")
-                if not dry_run:
-                    shutil.copytree(mc, MEMORYCORE_DIR, dirs_exist_ok=True)
-        if not dry_run:
-            subprocess.run(["systemctl", "--user", "daemon-reload"],
-                           capture_output=True, timeout=30)
-        return True
+        return copy_selected(stage, kind, checked, dry_run)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 
 
+def restore_system_zip(path, dry_run=False):
+    job_note(f"— System-ZIP: {os.path.basename(path)}")
+    ok, entries, _ = zip_listing(path)
+    if not ok:
+        job_note("  FEHLER: ZIP beschädigt")
+        return False
+    return restore_zip_files(path, "system", [e[0] for e in entries], dry_run)
+
+
 def restore_webui_zip(path, dry_run=False):
     job_note(f"— WebUI-ZIP: {os.path.basename(path)}")
-    return run_cmd_stream(["unzip", "-o", "-q", path, "-d", HOME], dry_run) == 0
+    ok, entries, _ = zip_listing(path)
+    if not ok:
+        job_note("  FEHLER: ZIP beschädigt")
+        return False
+    return restore_zip_files(path, "webui", [e[0] for e in entries], dry_run)
 
 
 def restore_hermes_backup(path, dry_run=False):
@@ -472,6 +637,70 @@ def run_restore_all(dry_run=False):
     job_note(f"=== Wiederherstellung {'abgeschlossen' if ok else 'mit Fehlern'} ===")
     notify("Backup Suite", f"Wiederherstellung {'abgeschlossen' if ok else 'mit Fehlern'}")
     return ok
+
+
+# ---------- Wiederherstellung: Programme ----------
+
+def restore_program(key, dry_run=False):
+    job_note(f"— Programm: {key}")
+    if key == "ktquant":
+        if not _cmd_ok(["docker", "image", "inspect", "stilldeadcode/radiance:2.13.0"]):
+            job_note("  Image fehlt — ziehe stilldeadcode/radiance:2.13.0")
+            if run_cmd_stream(["docker", "pull", "stilldeadcode/radiance:2.13.0"], dry_run) != 0:
+                return False
+        start = os.path.join(HOME, ".local", "bin", "ktquant-m470-start")
+        if os.path.isfile(start):
+            return run_cmd_stream([start], dry_run) == 0
+        job_note("  Start-Skript fehlt — zuerst System-ZIP wiederherstellen (local-bin/)")
+        return False
+    if key == "corespread":
+        venv = os.path.join(HOME, ".local", "share", "corespread")
+        if not os.path.isdir(venv):
+            if run_cmd_stream(["python3", "-m", "venv", venv], dry_run) != 0:
+                return False
+        if not os.path.isdir(CORESPREAD_DIR):
+            job_note("  Projektordner fehlt (Nextcloud-Sync noch nicht fertig?)")
+            return False
+        return run_cmd_stream([os.path.join(venv, "bin", "pip"), "install", CORESPREAD_DIR],
+                              dry_run) == 0
+    if key == "chatterbox":
+        base = os.path.join(HOME, "Werkbank", "chatterbox-tts")
+        repo = os.path.join(base, "server-repo")
+        if not os.path.isdir(repo):
+            if run_cmd_stream(["git", "clone", "https://github.com/devnen/Chatterbox-TTS-Server.git", repo],
+                              dry_run) != 0:
+                return False
+        venv = os.path.join(base, ".venv")
+        if not os.path.isdir(venv):
+            if run_cmd_stream(["python3", "-m", "venv", venv], dry_run) != 0:
+                return False
+        req = os.path.join(repo, "requirements.txt")
+        if os.path.isfile(req):
+            return run_cmd_stream([os.path.join(venv, "bin", "pip"), "install", "-r", req],
+                                  dry_run) == 0
+        job_note("  Keine requirements.txt — nur Clone + venv angelegt")
+        return True
+    if key == "esphome":
+        venv = os.path.join(HOME, ".local", "share", "esphome-venv")
+        if not os.path.isdir(venv):
+            if run_cmd_stream(["python3", "-m", "venv", venv], dry_run) != 0:
+                return False
+        return run_cmd_stream([os.path.join(venv, "bin", "pip"), "install", "esphome"],
+                              dry_run) == 0
+    if key == "camofox":
+        if run_cmd_stream(["python3", "-m", "pip", "install", "camoufox"], dry_run) != 0:
+            return False
+        items = scan_zips("system")
+        if items:
+            job_note("  camofox_search aus System-ZIP wiederherstellen")
+            return restore_zip_files(items[0]["path"], "system",
+                                     ["local-bin/camofox_search"], dry_run)
+        job_note("  Kein System-ZIP — camofox_search muss manuell kommen")
+        return True
+    if key == "appimages":
+        return restore_sync_target(TARGET_BY_KEY["appimages"], dry_run)
+    job_note(f"  Unbekanntes Programm: {key}")
+    return False
 
 
 # ---------- HTTP ----------
@@ -516,12 +745,44 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     st = os.stat(path)
                     ok, entries, total = zip_listing(path)
-                    self._json(200, {
+                    base = {
                         "kind": "zip", "type": key, "name": name,
                         "size": st.st_size, "human": human_size(st.st_size),
                         "mtime": datetime.fromtimestamp(st.st_mtime).strftime("%d.%m.%Y %H:%M"),
                         "integrity": ok, "count": len(entries),
-                        "uncompressed": total, "entries": entries[:300]})
+                        "uncompressed": total,
+                    }
+                    prefix = qs.get("prefix", [""])[0]
+                    if prefix:
+                        if not prefix.endswith("/"):
+                            prefix += "/"
+                        subs, files = {}, []
+                        for en, sz in entries:
+                            if en.startswith(prefix) and len(en) > len(prefix):
+                                rest = en[len(prefix):]
+                                if "/" in rest:
+                                    top = rest.split("/", 1)[0]
+                                    g = subs.setdefault(top, {"name": top, "count": 0, "bytes": 0})
+                                    g["count"] += 1
+                                    g["bytes"] += sz
+                                else:
+                                    files.append({"name": rest, "path": en, "bytes": sz})
+                        base.update({
+                            "prefix": prefix,
+                            "dirs": sorted(subs.values(), key=lambda g: -g["count"]),
+                            "files": files[:200],
+                        })
+                        self._json(200, base)
+                        return
+                    groups = {}
+                    for en, sz in entries:
+                        top = en.split("/", 1)[0]
+                        g = groups.setdefault(top, {"name": top, "count": 0, "bytes": 0,
+                                                    "is_dir": "/" in en})
+                        g["count"] += 1
+                        g["bytes"] += sz
+                    base["groups"] = sorted(groups.values(), key=lambda g: -g["count"])
+                    self._json(200, base)
                     return
             self._json(400, {"error": "Unzulässiger Dateiname"})
             return
@@ -530,14 +791,22 @@ class Handler(BaseHTTPRequestHandler):
             if not t:
                 self._json(400, {"error": "Unbekanntes Ziel"})
                 return
+            first = []
+            if os.path.isdir(t["src"]):
+                try:
+                    for e in sorted(os.scandir(t["src"]), key=lambda x: x.name):
+                        first.append({"name": e.name, "kind": "dir" if e.is_dir() else "file"})
+                except OSError:
+                    pass
             newest = newest_mtime(t["src"]) if os.path.isdir(t["src"]) else None
             self._json(200, {
-                "kind": "sync", "name": t["name"], "source": t["src"], "dest": t["dst"],
+                "kind": "sync", "key": t["key"], "name": t["name"],
+                "source": t["src"], "dest": t["dst"],
                 "exists": os.path.isdir(t["src"]),
                 "size": disk_size(t["src"]) if os.path.isdir(t["src"]) else "—",
                 "count": file_count(t["src"]) if os.path.isdir(t["src"]) else None,
                 "newest": newest.strftime("%d.%m.%Y %H:%M") if newest else "—",
-                "sample": sample_files(t["src"]) if os.path.isdir(t["src"]) else []})
+                "first_level": first[:200]})
             return
         self._json(400, {"error": "kind fehlt (zip oder sync)"})
 
@@ -595,6 +864,19 @@ class Handler(BaseHTTPRequestHandler):
                 return
             fn = restore_webui_zip if kind == "webui" else restore_system_zip
             self._start_job("Restore", name, lambda d: fn(path, d), dry_run)
+        elif route == "/api/restore-zip-files":
+            name = str(payload.get("file", ""))
+            kind = next((k for k, rx in ZIP_RES.items() if rx.match(name)), None)
+            paths = [str(p) for p in payload.get("paths", []) if isinstance(p, str)]
+            if not kind or not paths:
+                self._json(400, {"error": "file oder paths fehlt"})
+                return
+            path = os.path.join(BACKUP_DIR, name)
+            if not os.path.isfile(path) or not zip_ok(path):
+                self._json(400, {"error": "Datei fehlt oder ZIP beschädigt"})
+                return
+            self._start_job("Restore (Auswahl)", name,
+                            lambda d: restore_zip_files(path, kind, paths, d), dry_run)
         elif route == "/api/restore-sync":
             t = TARGET_BY_KEY.get(str(payload.get("target", "")))
             if not t:
@@ -602,6 +884,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._start_job("Restore", t["name"],
                             lambda d: restore_sync_target(t, d), dry_run)
+        elif route == "/api/restore-sync-subdirs":
+            t = TARGET_BY_KEY.get(str(payload.get("target", "")))
+            subdirs = [str(s) for s in payload.get("subdirs", []) if isinstance(s, str)]
+            if not t or not subdirs:
+                self._json(400, {"error": "target oder subdirs fehlt"})
+                return
+            self._start_job("Restore (Auswahl)", t["name"],
+                            lambda d: restore_sync_subdirs(t, subdirs, d), dry_run)
+        elif route == "/api/restore-program":
+            key = str(payload.get("program", ""))
+            if key not in PROGRAM_BY_KEY:
+                self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
+                return
+            self._start_job("Programm-Restore", PROGRAM_BY_KEY[key]["name"],
+                            lambda d: restore_program(key, d), dry_run)
         else:
             self._json(404, {"error": "Nicht gefunden"})
 
@@ -645,6 +942,10 @@ PAGE_TEMPLATE = """<!doctype html>
   #detail {{ background: #1e2126; border: 1px solid #2c313a; border-radius: 10px;
             padding: 14px 16px; margin-bottom: 12px; }}
   #detail h3 {{ margin: 0 0 8px; font-size: 15px; }}
+  #detail table {{ border-collapse: collapse; width: 100%; font-size: 13px; }}
+  #detail th, #detail td {{ text-align: left; padding: 5px 8px;
+                           border-bottom: 1px solid #2c313a; }}
+  #detail th {{ color: #9aa0a6; font-weight: 600; }}
   #detail pre {{ background: #0d0f12; border: 1px solid #2c313a; border-radius: 8px;
                 padding: 12px; font-size: 12px; max-height: 320px; overflow-y: auto;
                 white-space: pre-wrap; word-break: break-all; margin: 0; }}
@@ -738,29 +1039,72 @@ function finish(ok) {{
   $("jobstate").className = ok ? "ok" : "bad";
 }}
 
-async function showDetail(kind, key) {{
-  const q = kind === "zip" ? "kind=zip&file=" + encodeURIComponent(key)
-                           : "kind=sync&target=" + encodeURIComponent(key);
+function checkedValues(id) {{
+  return Array.from(document.querySelectorAll('#' + id + ' input[type=checkbox]:checked'))
+    .map(cb => cb.value);
+}}
+
+async function restoreSelectedZip(file) {{
+  const paths = checkedValues('detail');
+  if (!paths.length) {{ alert('Nichts ausgewählt.'); return; }}
+  await startJob('/api/restore-zip-files', {{ file, paths, dry_run: dryRun() }});
+}}
+
+async function restoreSelectedSync(key) {{
+  const subdirs = checkedValues('detail');
+  if (!subdirs.length) {{ alert('Nichts ausgewählt.'); return; }}
+  await startJob('/api/restore-sync-subdirs', {{ target: key, subdirs, dry_run: dryRun() }});
+}}
+
+async function showZipDetail(file, prefix) {{
+  const q = 'kind=zip&file=' + encodeURIComponent(file) +
+            (prefix ? '&prefix=' + encodeURIComponent(prefix) : '');
   const d = $("detail");
   d.hidden = false;
   d.innerHTML = "<h3>Lade…</h3>";
   let j;
-  try {{ j = await (await fetch("/api/detail?" + q)).json(); }}
+  try {{ j = await (await fetch('/api/detail?' + q)).json(); }}
   catch (e) {{ d.innerHTML = "<h3>Fehler</h3><pre>" + e + "</pre>"; return; }}
   if (j.error) {{ d.innerHTML = "<h3>Fehler</h3><pre>" + j.error + "</pre>"; return; }}
-  let head = "";
-  if (j.kind === "zip") {{
-    head = j.name + " · " + j.human + " · " + j.mtime + " · " +
-           j.count + " Dateien · entpackt " + (j.uncompressed / 1048576).toFixed(0) + " MB · " +
-           (j.integrity ? "Integrität OK" : "INTEGRITÄT FEHLER");
-    const body = j.entries.map(e => e[0] + "  (" + e[1] + " Bytes)").join("\\n");
-    d.innerHTML = "<h3>" + head + "</h3><pre>" + body + "</pre>";
+  const head = j.name + " · " + j.human + " · " + j.mtime + " · " + j.count +
+               " Dateien · entpackt " + (j.uncompressed / 1048576).toFixed(0) + " MB · " +
+               (j.integrity ? "Integrität OK" : "INTEGRITÄT FEHLER");
+  let html = "<h3>" + head + "</h3>";
+  if (j.prefix) {{
+    html += "<p>Ordner: <b>" + j.prefix + "</b> " +
+      "<button class='btn small' onclick=\\"showZipDetail('" + file + "', '')\\">↑ Zurück</button></p>";
+    html += "<table><tr><th></th><th>Name</th><th>Typ</th><th>Größe</th></tr>";
+    for (const g of (j.dirs || []))
+      html += "<tr><td><input type='checkbox' value='" + j.prefix + g.name + "/'></td><td>" + g.name + "/</td><td>Ordner (" + g.count + " Dateien)</td><td>" + (g.bytes/1048576).toFixed(1) + " MB</td><td><button class='btn small' onclick=\\"showZipDetail('" + file + "', '" + j.prefix + g.name + "/')\\">öffnen</button></td></tr>";
+    for (const f of (j.files || []))
+      html += "<tr><td><input type='checkbox' value='" + f.path + "'></td><td>" + f.name + "</td><td>Datei</td><td>" + f.bytes + " Bytes</td></tr>";
+    html += "</table>";
   }} else {{
-    head = j.name + " · " + j.size + " · " + (j.count ?? "—") + " Dateien · neueste: " + j.newest;
-    const body = "Quelle: " + j.source + "\\nZiel: " + j.dest +
-                 "\\n\\nStichprobe:\\n" + (j.sample || []).join("\\n");
-    d.innerHTML = "<h3>" + head + "</h3><pre>" + body + "</pre>";
+    html += "<table><tr><th></th><th>Ordner/Datei</th><th>Inhalt</th><th>Größe</th></tr>";
+    for (const g of (j.groups || []))
+      html += "<tr><td><input type='checkbox' value='" + (g.is_dir ? g.name + '/' : g.name) + "'></td><td>" + g.name + "</td><td>" + g.count + " Einträge</td><td>" + (g.bytes/1048576).toFixed(1) + " MB</td><td><button class='btn small' onclick=\\"showZipDetail('" + file + "', '" + g.name + "/')\\">öffnen</button></td></tr>";
+    html += "</table>";
   }}
+  html += "<p><button class='btn danger' onclick=\\"restoreSelectedZip('" + file + "')\\">Ausgewählte wiederherstellen</button></p>";
+  d.innerHTML = html;
+}}
+
+async function showSyncDetail(key) {{
+  const d = $("detail");
+  d.hidden = false;
+  d.innerHTML = "<h3>Lade…</h3>";
+  let j;
+  try {{ j = await (await fetch('/api/detail?kind=sync&target=' + encodeURIComponent(key))).json(); }}
+  catch (e) {{ d.innerHTML = "<h3>Fehler</h3><pre>" + e + "</pre>"; return; }}
+  if (j.error) {{ d.innerHTML = "<h3>Fehler</h3><pre>" + j.error + "</pre>"; return; }}
+  const head = j.name + " · " + j.size + " · " + (j.count ?? "—") + " Dateien · neueste: " + j.newest;
+  let html = "<h3>" + head + "</h3><p>Quelle: " + j.source + "<br>Ziel: " + j.dest + "</p>";
+  html += "<table><tr><th></th><th>Name</th><th>Typ</th></tr>";
+  for (const e of (j.first_level || []))
+    html += "<tr><td><input type='checkbox' value='" + e.name + "'></td><td>" + e.name + "</td><td>" + (e.kind === 'dir' ? 'Ordner' : 'Datei') + "</td></tr>";
+  html += "</table>";
+  html += "<p><button class='btn danger' onclick=\\"restoreSelectedSync('" + key + "')\\">Ausgewählte wiederherstellen</button></p>";
+  d.innerHTML = html;
 }}
 </script>
 </body>
@@ -776,14 +1120,18 @@ def render_html():
         items = scan_zips(kind)
         rows = ""
         for it in items:
+            extra = ""
+            if kind == "hermes":
+                extra = f"""<button class="btn small" onclick="startJob('/api/restore-zip-files', {{file: '{html.escape(it['name'], quote=True)}', paths: ['sessions/'], dry_run: dryRun()}})">Nur Sessions</button>"""
             rows += f"""<div class="row">
   <div class="row-main">
     <span class="fname">{html.escape(it['name'])}</span>
     <span class="fmeta">{it['mtime'].strftime('%d.%m.%Y %H:%M')} · {human_size(it['size'])}</span>
   </div>
   <div class="row-btns">
-    <button class="btn small" onclick="showDetail('zip', '{html.escape(it['name'], quote=True)}')">Inhalt</button>
-    <button class="btn small" onclick="startJob('{restore_url(kind)}', {{file: '{html.escape(it['name'], quote=True)}', dry_run: dryRun()}})">Wiederherstellen</button>
+    <button class="btn small" onclick="showZipDetail('{html.escape(it['name'], quote=True)}')">Inhalt</button>
+    {extra}
+    <button class="btn small" onclick="startJob('{restore_url(kind)}', {{file: '{html.escape(it['name'], quote=True)}', dry_run: dryRun()}})">Komplett</button>
   </div>
 </div>"""
         if not rows:
@@ -809,12 +1157,32 @@ def render_html():
     <span class="fmeta">{disk_size(t['src']) if exists else 'fehlt'} · {html.escape(t['src'])}</span>
   </div>
   <div class="row-btns">
-    <button class="btn small" onclick="showDetail('sync', '{t['key']}')">Inhalt</button>
-    <button class="btn small" onclick="startJob('/api/restore-sync', {{target: '{t['key']}', dry_run: dryRun()}})">Wiederherstellen</button>
+    <button class="btn small" onclick="showSyncDetail('{t['key']}')">Inhalt</button>
+    <button class="btn small" onclick="startJob('/api/restore-sync', {{target: '{t['key']}', dry_run: dryRun()}})">Komplett</button>
   </div>
 </div>"""
     sections.append(f"""<details class="section">
   <summary>☁️ Nextcloud-Sync <span class="meta">— {len(SYNC_TARGETS)} Ziele, stündlich mit Änderungsprüfung</span></summary>
+  {rows}
+</details>""")
+
+    rows = ""
+    for p in PROGRAMS:
+        try:
+            status = p["status"]()
+        except Exception:
+            status = "unbekannt"
+        rows += f"""<div class="row">
+  <div class="row-main">
+    <span class="fname">{html.escape(p['name'])}</span>
+    <span class="fmeta">{html.escape(status)}</span>
+  </div>
+  <div class="row-btns">
+    <button class="btn small" onclick="startJob('/api/restore-program', {{program: '{p['key']}', dry_run: dryRun()}})">Wiederherstellen</button>
+  </div>
+</div>"""
+    sections.append(f"""<details class="section">
+  <summary>🧩 Programme <span class="meta">— einzeln wiederherstellen</span></summary>
   {rows}
 </details>""")
 

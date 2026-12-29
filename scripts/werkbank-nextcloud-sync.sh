@@ -157,6 +157,11 @@ if [ -d "$HOME/.config" ]; then
         --exclude 'AmethystModManager/' "$HOME/.config/" "$NC/config/"
 fi
 
+if [ -d "$HOME/AppImages" ] && [ -n "$(ls -A "$HOME/AppImages" 2>/dev/null)" ]; then
+    mkdir -p "$NC/appimages"
+    sync_block "AppImages" --delete "$HOME/AppImages/" "$NC/appimages/"
+fi
+
 if [ "$SKIPPED" -gt 0 ]; then
     log "Sync fertig ($SKIPPED Bloecke unveraendert uebersprungen)"
     notify "Nextcloud-Sync" "Sync fertig ($SKIPPED Bloecke unveraendert)"
@@ -164,4 +169,4 @@ else
     log "Sync fertig"
     notify "Nextcloud-Sync" "Sync erfolgreich abgeschlossen"
 fi
-write_status success "Amethyst + Prism + Mailcraft + Steam + Obsidian-Vault + Flatpak-Daten + Dokumente + Config synchronisiert ($SKIPPED Bloecke unveraendert, Werkbank via Nextcloud-Client)"
+write_status success "Amethyst + Prism + Mailcraft + Steam + Obsidian-Vault + Flatpak-Daten + Dokumente + Config + AppImages synchronisiert ($SKIPPED Bloecke unveraendert, Werkbank via Nextcloud-Client)"
