@@ -309,8 +309,8 @@ def zip_listing(path):
 # aufklappbarer Unterordner (ohne expand = Bündel aus mehreren Pfaden).
 ZIP_CATEGORIES = {
     "hermes": [
-        {"icon": "🧠", "title": "Erinnerungen", "desc": "TencentDB — Erinnerungen & Verlauf · Speicher-Gateway & Code-Patches sind im System-Backup",
-         "paths": ["tencentdb/"], "expand": "tencentdb/"},
+        {"icon": "🧠", "title": "Erinnerungen", "desc": "TencentDB — Erinnerungen, Verlauf, Gateway & Code-Patches an einem Ort",
+         "paths": ["tencentdb/"], "catalog": "tencentdb"},
         {"icon": "💬", "title": "Sessions", "desc": "Gesprächsverlauf nach Projekt",
          "paths": ["sessions/"], "catalog": "sessions"},
         {"icon": "📚", "title": "Skills", "desc": "Fähigkeiten & Anleitungen nach Kategorie",
@@ -328,8 +328,6 @@ ZIP_CATEGORIES = {
          "paths": ["hermes-webui/"], "expand": "hermes-webui/"},
     ],
     "system": [
-        {"icon": "🧠", "title": "TencentDB (Speicher)", "desc": "Speicher-Gateway & Code-Patches — gehört zu den Erinnerungen, damit der Speicher wieder läuft",
-         "paths": ["memorycore-local/", "tdai-gateway.yaml"]},
         {"icon": "🔑", "title": "Zugangsdaten", "desc": "SSH-Schlüssel & Geheimnisse — ohne diese kein GitHub-Zugang",
          "paths": ["ssh/", "secrets/"], "catalog": "zugang"},
         {"icon": "⚙️", "title": "Dienste & Skripte", "desc": "Startprogramme, Timer & eigene Skripte — steuern alle Hintergrunddienste",
@@ -1573,6 +1571,15 @@ function renderCatalog(view, j, file) {{
       'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + it.path + '\\')', 1,
       {{ value: it.path, onchange: 'toggleSel(this)' }})).join('') + catalogFooter(file);
   }}
+  if (view === 'tencentdb') {{
+    const row = it => catalogRow('🧠', it.name, it.desc,
+      'restoreTreePath(\\'zip\\', \\'' + it.file + '\\', \\'' + it.path + '\\')', 2,
+      {{ value: it.path, onchange: 'toggleSel(this)' }});
+    return groupHeader('🗄️', 'TencentDB-Daten', j.data.length + ' Bereiche', 1,
+        j.data.map(row).join(''), null) +
+      groupHeader('🔧', 'Gateway & Code-Patches', j.gateway.length + ' Teile', 1,
+        j.gateway.map(row).join(''), null);
+  }}
   if (view === 'listen') {{
     return groupHeader('📦', 'Flatpak-Programme', j.flatpaks.length + ' Apps', 1,
         j.flatpaks.map(p => catalogRow('📦', p.name, p.id + (p.version ? ' · ' + p.version : ''),
@@ -2007,12 +2014,50 @@ def catalog_system_friendly(view):
     return make
 
 
+def catalog_tencentdb(zip_path):
+    """TencentDB als EIN Eintrag: Daten aus dem Hermes-Backup, Gateway-Config
+    & Code-Patches aus dem neuesten System-Backup."""
+    base = os.path.basename(zip_path)
+    friendly = {"instances": "Erinnerungen", "conversations": "Gesprächsverlauf",
+                "records": "Aufzeichnungen", "profiles": "Profile"}
+    data = [{"name": "TencentDB komplett", "desc": "Alle Erinnerungen & Verlauf",
+             "file": base, "path": "tencentdb/"}]
+    _, entries, _ = zip_listing(zip_path)
+    counts = {}
+    for entry, _s in entries:
+        if entry.startswith("tencentdb/memory-tdai/"):
+            parts = entry.split("/")
+            if len(parts) > 2 and parts[2] in friendly:
+                counts[parts[2]] = counts.get(parts[2], 0) + 1
+    for name in ("instances", "conversations", "records", "profiles"):
+        if counts.get(name):
+            data.append({"name": friendly[name],
+                         "desc": f"{counts[name]} Einträge",
+                         "file": base, "path": f"tencentdb/memory-tdai/{name}/"})
+    gateway = []
+    try:
+        sys_zips = sorted(f for f in os.listdir(BACKUP_DIR)
+                          if f.startswith("hermes-system-") and f.endswith(".zip"))
+    except OSError:
+        sys_zips = []
+    if sys_zips:
+        sz = sys_zips[-1]
+        gateway = [
+            {"name": "Speicher-Gateway-Config", "desc": "Steuert den TencentDB-Speicher — gehört zu den Erinnerungen",
+             "file": sz, "path": "tdai-gateway.yaml"},
+            {"name": "Code-Patches", "desc": "Kleine Korrekturen am Speicher-Code — ohne sie startet der Speicher nicht",
+             "file": sz, "path": "memorycore-local/"},
+        ]
+    return {"data": data, "gateway": gateway}
+
+
 CATALOG_VIEWS = {
     "sessions": catalog_sessions,
     "skills": catalog_skills,
     "plugins": catalog_plugins,
     "cron": catalog_cron,
     "systemdaten": catalog_system,
+    "tencentdb": catalog_tencentdb,
     "listen": catalog_listen,
     "desktop": catalog_system_friendly("desktop"),
     "dienste": catalog_system_friendly("dienste"),
