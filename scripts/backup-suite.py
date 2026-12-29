@@ -328,10 +328,13 @@ ZIP_CATEGORIES = {
          "paths": ["hermes-webui/"], "expand": "hermes-webui/"},
     ],
     "system": [
-        {"icon": "🔑", "title": "Zugangsdaten", "desc": "SSH-Schlüssel & Geheimnisse — ohne diese kein GitHub-Zugang",
-         "paths": ["ssh/", "secrets/"], "catalog": "zugang"},
-        {"icon": "⚙️", "title": "Dienste & Skripte", "desc": "Startprogramme, Timer & eigene Skripte — steuern alle Hintergrunddienste",
+        {"icon": "🧠", "title": "Hermes", "desc": "Alles Hermes-Eigene: Skripte, Dienste, Gateway, Patches, Geheimnisse",
+         "paths": ["systemd-user/", "scripts/", "local-bin/", "memorycore-local/",
+                   "tdai-gateway.yaml", "secrets/"], "catalog": "hermes"},
+        {"icon": "⚙️", "title": "PC-Dienste & Skripte", "desc": "Nobara-System: Startprogramme & eigene Skripte (ohne Hermes)",
          "paths": ["systemd-user/", "scripts/", "local-bin/"], "catalog": "dienste"},
+        {"icon": "🔑", "title": "Zugangsdaten", "desc": "SSH-Schlüssel — ohne diese kein GitHub-Zugang",
+         "paths": ["ssh/"], "catalog": "zugang"},
         {"icon": "🖥️", "title": "Desktop & Config", "desc": "Startmenü-Einträge, KDE-Einstellungen & App-Configs",
          "paths": ["kde/", "nextcloud-client/", "configs/", "applications/"], "catalog": "desktop"},
         {"icon": "📋", "title": "Installierte Programme (Listen)", "desc": "Alle installierten Flatpaks & System-Pakete — einzeln nachinstallieren",
@@ -1749,14 +1752,16 @@ function catalogRow(icon, name, desc, restoreFn, depth, check) {{
     '</div>';
 }}
 
-function groupHeader(icon, name, count, depth, childrenHtml, groupCheck, desc) {{
+function groupHeader(icon, name, count, depth, childrenHtml, groupCheck, desc, restoreFn) {{
   const cb = groupCheck
     ? '<input type="checkbox" onchange="' + groupCheck + '">'
     : '';
   return '<div class="tnode" style="padding-left:' + (depth * 20) + 'px">' +
     '<button class="chev" onclick="toggleChildren(this)">▸</button>' + cb +
     '<span class="icon">' + icon + '</span><span class="tname">' + name + '</span>' +
-    '<span class="tmeta">' + count + '</span></div>' +
+    '<span class="tmeta">' + count + '</span>' +
+    (restoreFn ? '<button class="btn small" onclick="' + restoreFn + '">↺ Wiederherstellen</button>' : '') +
+    '</div>' +
     (desc ? '<div class="cdesc" style="padding-left:' + (depth * 20 + 24) + 'px">' + desc + '</div>' : '') +
     '<div class="tchildren" hidden>' + childrenHtml + '</div>';
 }}
@@ -1826,18 +1831,25 @@ function renderCatalog(view, j, file) {{
   }}
   if (view === 'tencentdb') {{
     const row = it => catalogRow('🧠', it.name, it.desc,
-      'restoreTreePath(\\'zip\\', \\'' + it.file + '\\', \\'' + it.path + '\\')', 2,
+      'restoreTreePath(\\'zip\\', \\'' + it.file + '\\', \\'' + it.path + '\\')', 3,
       {{ value: it.path, onchange: 'toggleSel(this)' }});
-    return catalogRow('🧠', 'TencentDB',
-      'Daten + Gateway + Code-Patches in einem Schritt',
-      'startJob(\\'/api/restore-tencentdb\\', {{file: \\'' + file + '\\', dry_run: dryRun()}})', 1, null) +
-      groupHeader('🗄️', 'DB-Daten', j.data.length + ' Bereiche', 1,
-        j.data.map(row).join(''), null) +
-      groupHeader('🔧', 'Gateway', j.gateway.length + ' Teile', 1,
-        j.gateway.map(row).join(''), null) +
+    const gwArr = '[' + j.gateway.map(g => "'" + g.path + "'").join(',') + ']';
+    const tdbChildren =
+      groupHeader('🗄️', 'DB-Daten', j.data.length + ' Bereiche', 2,
+        j.data.map(row).join(''), null, null,
+        'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'tencentdb/\\')') +
+      groupHeader('🔧', 'Gateway', j.gateway.length + ' Teile', 2,
+        j.gateway.map(row).join(''), null, null,
+        'restoreTreePaths(\\'zip\\', \\'' + (j.gateway[0] ? j.gateway[0].file : file) + '\\', ' + gwArr + ')');
+    return groupHeader('🧠', 'TencentDB', 'Alles in einem Schritt', 1, tdbChildren, null,
+        'Daten + Gateway + Code-Patches in einem Schritt',
+        'startJob(\\'/api/restore-tencentdb\\', {{file: \\'' + file + '\\', dry_run: dryRun()}})') +
       (j.hermes && j.hermes.length
         ? groupHeader('📝', 'Interne Hermes-Erinnerung', j.hermes.length + ' Einträge', 1,
-            j.hermes.map(row).join(''), null)
+            j.hermes.map(it => catalogRow('📝', it.name, it.desc,
+              'restoreTreePath(\\'zip\\', \\'' + it.file + '\\', \\'' + it.path + '\\')', 2,
+              {{ value: it.path, onchange: 'toggleSel(this)' }})).join(''), null, null,
+            'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'memories/\\')')
         : '');
   }}
   if (view === 'listen') {{
@@ -1850,7 +1862,7 @@ function renderCatalog(view, j, file) {{
           'installPackage(\\'dnf\\', \\'' + p.name + '\\')', 2)).join(''),
         null);
   }}
-  if (['desktop', 'dienste', 'zugang', 'browser', 'obsidian'].includes(view)) {{
+  if (['desktop', 'dienste', 'hermes', 'zugang', 'browser', 'obsidian'].includes(view)) {{
     return j.items.map(it => catalogRow('📄', it.name, it.desc,
       'restoreTreePath(\\'zip\\', \\'' + file + '\\', \\'' + it.path + '\\')', 1,
       {{ value: it.path, onchange: 'toggleSel(this)' }})).join('') + catalogFooter(file);
@@ -2283,26 +2295,51 @@ FRIENDLY_FILES = {
     "configs/liquidframes/config.toml": ("LiquidFrames", "Frame-Generation-Einstellungen"),
     "obsidian/obsidian.json": ("Obsidian-Registrierung", "Vault-Liste & App-Einstellungen"),
     "tdai-gateway.yaml": ("Speicher-Gateway-Config", "Steuert den TencentDB-Speicher"),
+    "scripts/hermes-auto-backup.sh": ("Hermes-Backup (stündlich)", "Erstellt Hermes-, WebUI- und System-Backup"),
+    "scripts/backup-suite.py": ("Backup Suite", "Diese Web-Oberfläche zum Prüfen & Wiederherstellen"),
+    "scripts/backup-suite-launcher.sh": ("Backup Suite starten", "Öffnet die Backup Suite im Browser"),
+    "local-bin/ktquant-m470-start": ("ktquant starten", "Startet das lokale LLM (Radiance/Docker)"),
+    "local-bin/ktquant-m470-stop": ("ktquant stoppen", "Stoppt das lokale LLM"),
+    "local-bin/camofox_search": ("Camofox-Suche", "Anti-Detect-Browser für Web-Recherche"),
 }
 
 
+HERMES_PATTERNS = ("hermes", "backup-suite", "ktquant", "camofox", "tdai",
+                   "memorycore", "werkbank-nextcloud-sync", "kicoding-nextcloud-sync")
+
+
+def _is_hermes_entry(entry):
+    low = entry.lower()
+    return any(p in low for p in HERMES_PATTERNS)
+
+
 def catalog_system_friendly(view):
-    """Freundliche Einträge für System-ZIP-Ordner (Name + Beschreibung)."""
+    """Freundliche Einträge für System-ZIP-Ordner (Name + Beschreibung).
+    'hermes' = alles Hermes-eigene; 'dienste' = der Rest (PC/Nobara)."""
     def make(zip_path):
         _, entries, _ = zip_listing(zip_path)
         wanted = {
             "desktop": ("applications/", "configs/", "kde/", "nextcloud-client/"),
             "dienste": ("systemd-user/", "scripts/", "local-bin/"),
-            "zugang": ("ssh/", "secrets/"),
+            "hermes": ("systemd-user/", "scripts/", "local-bin/", "memorycore-local/"),
+            "zugang": ("ssh/",),
             "browser": ("browser/",),
             "obsidian": ("obsidian/",),
         }[view]
+        exact = {"hermes": ("tdai-gateway.yaml", "secrets/hermes.env")}.get(view, ())
         out = []
         for entry, _s in sorted(entries):
-            if entry.endswith("/") or not entry.startswith(wanted):
+            if entry.endswith("/") or not (entry.startswith(wanted) or entry in exact):
+                continue
+            if view == "hermes" and not _is_hermes_entry(entry):
+                continue
+            if view == "dienste" and _is_hermes_entry(entry):
                 continue
             name, desc = FRIENDLY_FILES.get(entry, (None, None))
-            if entry.endswith(".desktop"):
+            if entry.startswith("memorycore-local/"):
+                name = "Code-Patch: " + entry.split("/")[-1]
+                desc = "Kleine Korrektur am Speicher-Code — ohne sie startet der Speicher nicht"
+            elif entry.endswith(".desktop"):
                 kv = _kv_lines(zip_text(zip_path, entry, limit=4000), ("Name", "Comment"))
                 name = kv.get("Name", name or entry.split("/")[-1][:-8])
                 desc = kv.get("Comment", desc or "")
@@ -2368,6 +2405,7 @@ CATALOG_VIEWS = {
     "tencentdb": catalog_tencentdb,
     "listen": catalog_listen,
     "desktop": catalog_system_friendly("desktop"),
+    "hermes": catalog_system_friendly("hermes"),
     "dienste": catalog_system_friendly("dienste"),
     "zugang": catalog_system_friendly("zugang"),
     "browser": catalog_system_friendly("browser"),
