@@ -86,9 +86,31 @@ needs_sync() {
     return 0
 }
 
-# Block ausfuehren oder ueberspringen: $1 = Phase/Name, Rest = rsync-Argumente
+# Block ausfuehren oder ueberspringen: $1 = KEY, $2 = Phase/Name, Rest = rsync-Argumente
+# SYNC_ONLY="key1,key2" (Komma-Liste): nur diese Bloecke ausfuehren (manuelles Backup).
+# Sonst gilt die Backup-Config ~/.backup-suite-config.txt (key|stunde|aktiv):
+# aktiv=0 -> ueberspringen; stunde gesetzt und != aktuelle Stunde -> ueberspringen.
 sync_block() {
+    local key="$1"; shift
     local name="$1"; shift
+    if [ -n "${SYNC_ONLY:-}" ] && ! echo ",$SYNC_ONLY," | grep -q ",$key,"; then
+        log "$name: nicht in SYNC_ONLY ($SYNC_ONLY) — uebersprungen"
+        return 0
+    fi
+    if [ -z "${SYNC_ONLY:-}" ] && [ -f "$HOME/.backup-suite-config.txt" ]; then
+        local line hour active
+        line=$(grep "^$key|" "$HOME/.backup-suite-config.txt" 2>/dev/null | head -1 || true)
+        if [ -n "$line" ]; then
+            hour=$(echo "$line" | cut -d'|' -f2)
+            active=$(echo "$line" | cut -d'|' -f3)
+            if [ "$active" = "0" ]; then
+                log "$name: Backup deaktiviert — uebersprungen"; return 0
+            fi
+            if [ -n "$hour" ] && [ "$(date +%H)" != "$(printf '%02d' "$hour")" ]; then
+                log "$name: Backup-Zeit ${hour} Uhr (jetzt $(date +%H) Uhr) — uebersprungen"; return 0
+            fi
+        fi
+    fi
     if needs_sync "$@"; then
         set_phase "$name"
         log "$name gestartet"
@@ -104,46 +126,46 @@ COUNT=$(find "$HOME/Werkbank/kicoding/projekte Hermes AGent" -maxdepth 1 -mindep
 [ "$COUNT" -ge 10 ] || fail "Quelle wirkt leer ($COUNT Eintraege), Abbruch"
 
 mkdir -p "$NC/amethyst/config" "$NC/amethyst/share" "$NC/amethyst/flatpak-data"
-sync_block "Amethyst-Config" --delete "$HOME/.config/AmethystModManager/" "$NC/amethyst/config/"
-sync_block "Amethyst-Share" --delete "$HOME/.local/share/AmethystModManager/" "$NC/amethyst/share/"
-sync_block "Amethyst-Flatpak-Daten" --delete --exclude 'cache/' \
+sync_block "amethyst-config" "Amethyst-Config" --delete "$HOME/.config/AmethystModManager/" "$NC/amethyst/config/"
+sync_block "amethyst-share" "Amethyst-Share" --delete "$HOME/.local/share/AmethystModManager/" "$NC/amethyst/share/"
+sync_block "amethyst-flatpak" "Amethyst-Flatpak-Daten" --delete --exclude 'cache/' \
     "$HOME/.var/app/io.github.Amethyst.ModManager/data/" "$NC/amethyst/flatpak-data/"
 
 mkdir -p "$NC/amethyst/games"
-sync_block "Games" --delete "$HOME/Games/Amethyst/" "$NC/amethyst/games/"
+sync_block "games" "Games" --delete "$HOME/Games/Amethyst/" "$NC/amethyst/games/"
 
 if [ -d "$HOME/.var/app/org.prismlauncher.PrismLauncher/data" ]; then
     mkdir -p "$NC/prism-launcher/data"
-    sync_block "Prism-Launcher" --delete \
+    sync_block "prism" "Prism-Launcher" --delete \
         "$HOME/.var/app/org.prismlauncher.PrismLauncher/data/" "$NC/prism-launcher/data/"
 fi
 
 if [ -d "$HOME/Dokumente/MailCraft Files" ]; then
     mkdir -p "$NC/mailcraft/files"
-    sync_block "Mailcraft-Dateien" --delete \
+    sync_block "mailcraft-files" "Mailcraft-Dateien" --delete \
         "$HOME/Dokumente/MailCraft Files/" "$NC/mailcraft/files/"
 fi
 
 if [ -d "$HOME/.local/share/mailcraft" ]; then
     mkdir -p "$NC/mailcraft/share"
-    sync_block "Mailcraft-Share" --delete \
+    sync_block "mailcraft-share" "Mailcraft-Share" --delete \
         "$HOME/.local/share/mailcraft/" "$NC/mailcraft/share/"
 fi
 
 if [ -d "$HOME/.local/share/Steam/userdata" ]; then
     mkdir -p "$NC/steam/userdata"
-    sync_block "Steam-Userdata" "$HOME/.local/share/Steam/userdata/" "$NC/steam/userdata/"
+    sync_block "steam" "Steam-Userdata" "$HOME/.local/share/Steam/userdata/" "$NC/steam/userdata/"
 fi
 
 if [ -d "$HOME/Dokumente/obsidian/Torbens-Vault" ]; then
     mkdir -p "$NC/obsidian-vault"
-    sync_block "Obsidian-Vault" --delete \
+    sync_block "obsidian-vault" "Obsidian-Vault" --delete \
         "$HOME/Dokumente/obsidian/Torbens-Vault/" "$NC/obsidian-vault/"
 fi
 
 if [ -d "$HOME/.var/app" ]; then
     mkdir -p "$NC/flatpak-data"
-    sync_block "Flatpak-Daten" --delete --exclude '*/cache/' \
+    sync_block "flatpak-data" "Flatpak-Daten" --delete --exclude '*/cache/' \
         --exclude 'org.prismlauncher.PrismLauncher/' \
         --exclude 'io.github.Amethyst.ModManager/' \
         "$HOME/.var/app/" "$NC/flatpak-data/"
@@ -151,44 +173,44 @@ fi
 
 if [ -d "$HOME/Dokumente" ] && [ -n "$(ls -A "$HOME/Dokumente" 2>/dev/null)" ]; then
     mkdir -p "$NC/dokumente"
-    sync_block "Dokumente" --delete --exclude 'MailCraft Files/' \
+    sync_block "dokumente" "Dokumente" --delete --exclude 'MailCraft Files/' \
         "$HOME/Dokumente/" "$NC/dokumente/"
 fi
 
 if [ -d "$HOME/.config" ]; then
     mkdir -p "$NC/config"
-    sync_block "Config" --exclude '*/cache/' --exclude '*/Cache/' --exclude '*/Code Cache/' \
+    sync_block "config" "Config" --exclude '*/cache/' --exclude '*/Cache/' --exclude '*/Code Cache/' \
         --exclude 'AmethystModManager/' "$HOME/.config/" "$NC/config/"
 fi
 
 if [ -d "$HOME/AppImages" ] && [ -n "$(ls -A "$HOME/AppImages" 2>/dev/null)" ]; then
     mkdir -p "$NC/appimages"
-    sync_block "AppImages" --delete "$HOME/AppImages/" "$NC/appimages/"
+    sync_block "appimages" "AppImages" --delete "$HOME/AppImages/" "$NC/appimages/"
 fi
 
 if [ -d "$HOME/Schreibtisch" ]; then
     mkdir -p "$NC/desktop"
-    sync_block "Schreibtisch" --delete "$HOME/Schreibtisch/" "$NC/desktop/"
+    sync_block "desktop" "Schreibtisch" --delete "$HOME/Schreibtisch/" "$NC/desktop/"
 fi
 
 if [ -d "$HOME/Downloads" ]; then
     mkdir -p "$NC/downloads"
-    sync_block "Downloads" --delete "$HOME/Downloads/" "$NC/downloads/"
+    sync_block "downloads" "Downloads" --delete "$HOME/Downloads/" "$NC/downloads/"
 fi
 
 if [ -d "$HOME/Musik" ]; then
     mkdir -p "$NC/musik"
-    sync_block "Musik" --delete "$HOME/Musik/" "$NC/musik/"
+    sync_block "musik" "Musik" --delete "$HOME/Musik/" "$NC/musik/"
 fi
 
 if [ -d "$HOME/Bilder" ]; then
     mkdir -p "$NC/bilder"
-    sync_block "Bilder" --delete "$HOME/Bilder/" "$NC/bilder/"
+    sync_block "bilder" "Bilder" --delete "$HOME/Bilder/" "$NC/bilder/"
 fi
 
 if [ -d "$HOME/Videos" ]; then
     mkdir -p "$NC/videos"
-    sync_block "Videos" --delete "$HOME/Videos/" "$NC/videos/"
+    sync_block "videos" "Videos" --delete "$HOME/Videos/" "$NC/videos/"
 fi
 
 if [ "$SKIPPED" -gt 0 ]; then

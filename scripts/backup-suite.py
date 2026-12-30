@@ -627,14 +627,14 @@ def job_note(msg):
     _append_line(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
 
 
-def run_cmd_stream(cmd, dry_run=False, stdin_data=None):
+def run_cmd_stream(cmd, dry_run=False, stdin_data=None, env=None):
     if dry_run:
         job_note(f"DRY-RUN: würde ausführen: {' '.join(cmd)}")
         return 0
     job_note("» " + " ".join(cmd))
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin_data else None,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, bufsize=1)
+                            text=True, bufsize=1, env=env)
     if stdin_data and proc.stdin is not None:
         try:
             proc.stdin.write(stdin_data + "\n")
@@ -656,6 +656,104 @@ def run_cmd_stream(cmd, dry_run=False, stdin_data=None):
         if buf.strip():
             _append_line(buf.rstrip())
     return proc.wait()
+
+
+CONFIG_JSON_FILE = os.path.join(HOME, ".backup-suite-config.json")
+CONFIG_TXT_FILE = os.path.join(HOME, ".backup-suite-config.txt")
+
+
+def load_suite_config():
+    """Backup-Einstellungen je Eintrag: {key: {hour, active, note}}."""
+    try:
+        with open(CONFIG_JSON_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_suite_config(key, hour, active, note):
+    """Schreibt JSON (Anzeige) + TXT (key|stunde|aktiv) für das Sync-Skript."""
+    cfg = load_suite_config()
+    cfg[key] = {"hour": hour, "active": bool(active), "note": note}
+    with open(CONFIG_JSON_FILE, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2, ensure_ascii=False)
+    lines = []
+    for k in sorted(cfg):
+        entry = cfg[k]
+        lines.append(f"{k}|{entry.get('hour', '')}|{1 if entry.get('active', True) else 0}")
+    with open(CONFIG_TXT_FILE, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + ("\n" if lines else ""))
+
+
+# Programm -> Backup-Quelle: ("sync", "key1,key2") oder ("script", pfad, label)
+_BACKUP_SCRIPT = os.path.join(HOME, "hermes-auto-backup.sh")
+PROGRAM_BACKUP = {
+    "hermes": ("script", _BACKUP_SCRIPT, "Hermes-Backup"),
+    "amethyst": ("sync", "amethyst-config,amethyst-share,amethyst-flatpak,games", "Amethyst"),
+    "appimage-amethyst": ("sync", "amethyst-config,amethyst-share,amethyst-flatpak,games", "Amethyst"),
+    "prism": ("sync", "prism-launcher", "Prism Launcher"),
+    "obsidian": ("sync", "obsidian-vault", "Obsidian-Vault"),
+    "appimage-goverlay": ("sync", "appimages", "AppImages"),
+    "appimage-liquidframes": ("sync", "appimages", "AppImages"),
+    "appimage-pince": ("sync", "appimages", "AppImages"),
+    "appimage-unsloth": ("sync", "appimages", "AppImages"),
+    "ktquant": ("script", _BACKUP_SCRIPT, "System-Backup (ktquant-Skripte)"),
+    "corespread": ("script", _BACKUP_SCRIPT, "System-Backup (Skripte)"),
+    "chatterbox": ("script", _BACKUP_SCRIPT, "System-Backup (Skripte)"),
+    "esphome": ("script", _BACKUP_SCRIPT, "System-Backup (Skripte)"),
+    "camofox": ("script", _BACKUP_SCRIPT, "System-Backup (Skripte)"),
+}
+
+
+def backup_now(dry_run, kind, value):
+    """Backup jetzt erstellen: nur die Sync-Ziele (SYNC_ONLY) oder das
+    Backup-Skript. Manuell = explizit, Config (Stunde/An-Aus) wird ignoriert."""
+    if kind == "sync":
+        job_note(f"Backup erstellen: SYNC_ONLY={value} werkbank-nextcloud-sync.sh")
+        if dry_run:
+            job_note("DRY-RUN: würde nur diese Sync-Ziele sichern")
+            return True
+        env = dict(os.environ, SYNC_ONLY=value)
+        return run_cmd_stream(["/bin/bash", os.path.join(HOME, "werkbank-nextcloud-sync.sh")],
+                              dry_run, env=env) == 0
+    job_note(f"Backup erstellen: {value}")
+    if dry_run:
+        job_note("DRY-RUN: würde das Backup-Skript ausführen")
+        return True
+    return run_cmd_stream(["/bin/bash", value], dry_run) == 0
+
+
+def entry_params(key):
+    """Parameter eines Eintrags fürs Edit-Panel (Programm oder Sync-Ziel)."""
+    cfg = load_suite_config().get(key, {})
+    base = {"key": key, "hour": cfg.get("hour", ""), "active": cfg.get("active", True),
+            "note": cfg.get("note", "")}
+    if key in TARGET_BY_KEY:
+        t = TARGET_BY_KEY[key]
+        return {**base, "name": t["name"], "kind": "Ordner",
+                "install_type": "Sync-Ziel (Nextcloud)",
+                "data_path": t["dst"], "backup_dest": t["src"],
+                "schedule": "Stündlich mit Änderungsprüfung"}
+    if key in PROGRAM_BY_KEY:
+        p = PROGRAM_BY_KEY[key]
+        return {**base, "name": p["name"], "kind": "Programm",
+                "install_type": p.get("install_type", "andere"),
+                "data_path": p.get("data", "—"),
+                "backup_dest": "Nextcloud-Sync / System-Backup",
+                "schedule": "Stündlich mit Änderungsprüfung"}
+    if key in APPIMAGE_BY_KEY:
+        p = APPIMAGE_BY_KEY[key]
+        return {**base, "name": p["name"], "kind": "Programm",
+                "install_type": "appimage", "data_path": os.path.join(HOME, "AppImages"),
+                "backup_dest": os.path.join(NC, "appimages"),
+                "schedule": "Stündlich mit Änderungsprüfung"}
+    if key in HERMES_PLUGINS:
+        return {**base, "name": HERMES_PLUGINS[key]["name"], "kind": "Hermes-Plugin",
+                "install_type": "hermes-plugin", "data_path": os.path.join(HOME, ".hermes"),
+                "backup_dest": "Hermes-Backup (ZIP)",
+                "schedule": "Stündlich mit Änderungsprüfung"}
+    return None
 
 
 def job_start(kind, target):
@@ -1501,6 +1599,13 @@ class Handler(BaseHTTPRequestHandler):
             self._detail()
         elif route == "/api/catalog":
             self._catalog()
+        elif route == "/api/config":
+            key = parse_qs(urlparse(self.path).query).get("key", [""])[0]
+            params = entry_params(key)
+            if not params:
+                self._json(400, {"error": "Unbekannter Eintrag"})
+                return
+            self._json(200, params)
         elif route in ("/", "/index.html"):
             self._send(200, render_html())
         else:
@@ -1673,6 +1778,29 @@ class Handler(BaseHTTPRequestHandler):
             title = next(c["title"] for c in SYNC_CATEGORIES if c["key"] == key)
             self._start_job(f"{title} komplett wiederherstellen", title,
                             lambda d: restore_sync_category(key, d), dry_run)
+        elif route == "/api/backup-now":
+            key = str(payload.get("program", "") or payload.get("target", ""))
+            if key in PROGRAM_BACKUP:
+                kind, value, label = PROGRAM_BACKUP[key]
+            elif key in TARGET_BY_KEY:
+                kind, value, label = "sync", key, TARGET_BY_KEY[key]["name"]
+            else:
+                self._json(400, {"error": f"Kein Backup für: {key!r}"})
+                return
+            self._start_job("Backup erstellen", label,
+                            lambda d: backup_now(d, kind, value), dry_run)
+        elif route == "/api/config-save":
+            key = str(payload.get("key", ""))
+            if not entry_params(key):
+                self._json(400, {"error": "Unbekannter Eintrag"})
+                return
+            hour = str(payload.get("hour", "")).strip()
+            if hour not in ("",) and not (hour.isdigit() and 0 <= int(hour) <= 23):
+                self._json(400, {"error": "Stunde muss leer oder 0–23 sein"})
+                return
+            save_suite_config(key, hour, bool(payload.get("active", True)),
+                              str(payload.get("note", ""))[:500])
+            self._json(200, {"ok": True})
         elif route == "/api/restore-sync":
             t = TARGET_BY_KEY.get(str(payload.get("target", "")))
             if not t:
@@ -1855,16 +1983,8 @@ PAGE_TEMPLATE = """<!doctype html>
 body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; }}
 .topbar {{ display: flex; align-items: center; gap: 14px; padding: 8px 14px;
   background: #000; border-bottom: 1px solid #262626; flex-wrap: wrap; }}
-.hamb {{ background: #111; color: #D4D4D4; border: 1px solid #333; border-radius: 6px;
-  padding: 6px 10px; cursor: pointer; font-size: 16px; }}
-.hamb:hover {{ border-color: #8b5cf6; }}
 .topmeta {{ color: #888; font-size: 13px; }}
 .dryrun {{ color: #D4D4D4; font-size: 13px; cursor: pointer; }}
-#mainmenu {{ position: absolute; top: 52px; left: 10px; z-index: 50; background: #0a0a0a;
-  border: 1px solid #333; border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }}
-#mainmenu button {{ background: #111; color: #D4D4D4; border: 1px solid #333; border-radius: 6px;
-  padding: 8px 14px; cursor: pointer; text-align: left; }}
-#mainmenu button:hover {{ border-color: #8b5cf6; }}
 .ribbon {{ background: #050505; border-bottom: 1px solid #262626; padding: 0 12px 8px; }}
 .tabs {{ display: flex; gap: 4px; padding-top: 8px; }}
 .rtab {{ background: transparent; border: 1px solid transparent; border-bottom: none;
@@ -1912,23 +2032,27 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
 .quickactions {{ display: flex; gap: 10px; flex-wrap: wrap; }}
 @media (max-width: 1100px) {{ .detailpane {{ display: none; }} }}
 @media (max-width: 800px) {{ .navpane {{ width: 64px; min-width: 64px; }} .navnode {{ font-size: 0; text-align: center; }} .navnode::first-letter {{ font-size: 16px; }} }}
+/* ---- Auswahl + Edit-Panel (18) ---- */
+.row.selected {{ background: #1a1030; border: 1px solid #8b5cf6; border-radius: 8px; }}
+#editpanel {{ background: #0a0a0a; border: 1px solid #8b5cf6; border-radius: 10px; padding: 16px; margin-bottom: 16px; }}
+.edit-head {{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }}
+.edit-head h2 {{ margin: 0; }}
+.edit-grid {{ display: grid; gap: 8px; max-width: 640px; }}
+.edit-row {{ display: flex; gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid #1a1a1a; }}
+.edit-label {{ min-width: 210px; color: #888; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }}
+.edit-row .mono {{ font-family: monospace; font-size: 13px; word-break: break-all; }}
+.edit-row input[type=text] {{ background: #000; color: #D4D4D4; border: 1px solid #333; border-radius: 6px; padding: 6px 10px; flex: 1; }}
+.edit-actions {{ margin-top: 14px; }}
 </style>
 </head>
 <body>
 <header class="topbar">
-  <button class="hamb" title="Hauptmenü" onclick="toggleMenu()">☰</button>
   <div class="brand"><span class="logo">🛡️</span><h1>Backup Suite</h1></div>
   <div class="topmeta">PC — luzciles-fedora · {now}</div>
   <div class="chips">{chips}</div>
   <label class="dryrun"><input type="checkbox" id="dryrun"> Trockenlauf (nur anzeigen)</label>
   <div id="statusbar"><span id="sb-icon">🟢</span><span id="sb-text">Bereit</span><div id="sb-bar-wrap"><div id="sb-bar"></div></div><span id="sb-error"></span></div>
 </header>
-
-<div id="mainmenu" hidden>
-  <button onclick="startJob('/api/check', {{}}); toggleMenu()">🔍 Prüfen</button>
-  <button onclick="startJob('/api/restore-all', {{dry_run: dryRun()}}); toggleMenu()">↺ Alles wiederherstellen</button>
-  <button onclick="switchView('verlauf'); toggleMenu()">🕘 Verlauf</button>
-</div>
 
 <div class="ribbon">
   <div class="tabs">
@@ -1943,13 +2067,6 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
     <div class="rgroup">
       <button class="rbtn" onclick="startJob('/api/restore-all', {{dry_run: dryRun()}})"><span class="ricon">↺</span>Alles wiederherstellen</button>
       <div class="rlabel">Wiederherstellung</div>
-    </div>
-    <div class="rgroup">
-      <button class="rbtn" onclick="switchView('overview')"><span class="ricon">📊</span>Übersicht</button>
-      <button class="rbtn" onclick="switchView('programme')"><span class="ricon">🧩</span>Programme</button>
-      <button class="rbtn" onclick="switchView('daten')"><span class="ricon">📁</span>Daten</button>
-      <button class="rbtn" onclick="switchView('backups')"><span class="ricon">💾</span>Backups</button>
-      <div class="rlabel">Ansichten</div>
     </div>
   </div>
   <div class="ribbon-body" id="ribbon-ctx" hidden></div>
@@ -1987,6 +2104,7 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
   </nav>
 
   <main class="workarea">
+    <div id="editpanel" hidden></div>
     <div class="view" id="view-overview">{view_overview}</div>
     <div class="view" id="view-programme" hidden>{view_programme}</div>
     <div class="view" id="view-daten" hidden>{view_daten}</div>
@@ -2042,10 +2160,6 @@ function switchView(name) {{
   if (d) $('detailpane').innerHTML = '<h3>Details</h3><div class="dp-title">' + d[0] + '</div><p class="dp-meta">' + d[1] + '</p>';
   showTab('home');
 }}
-function toggleMenu() {{
-  const m = $('mainmenu');
-  m.hidden = !m.hidden;
-}}
 function showTab(which) {{
   $('tab-home').classList.toggle('active', which === 'home');
   $('tab-ctx').classList.toggle('active', which === 'ctx');
@@ -2058,11 +2172,13 @@ function setCtxTab(title, groupsHtml) {{
   $('ribbon-ctx').innerHTML = groupsHtml;
   showTab('ctx');
 }}
-// Klick auf eine Zeile (nicht auf Buttons) -> Detail-Pane + kontextuelles Ribbon
+// Klick auf eine Zeile (nicht auf Buttons) -> Markierung + Detail-Pane + kontextuelles Ribbon
 document.addEventListener('click', (e) => {{
   if (e.target.closest('button, a, input, summary, .chev, .tnode')) return;
   const row = e.target.closest('.row');
   if (!row) return;
+  document.querySelectorAll('.row.selected').forEach(r => r.classList.remove('selected'));
+  row.classList.add('selected');
   const nameEl = row.querySelector('.fname');
   const metaEl = row.querySelector('.fmeta');
   const desc = row.querySelector('.desc3');
@@ -2072,18 +2188,62 @@ document.addEventListener('click', (e) => {{
   if (desc) html += desc.innerHTML;
   $('detailpane').innerHTML = html;
   const oc = [...row.querySelectorAll('button')].map(b => b.getAttribute('onclick') || '').join(' ');
+  const Q = "'";
   if (oc.includes('installProgram')) {{
     const key = oc.split("installProgram('")[1].split("'")[0];
     setCtxTab('Programm',
-      '<div class="rgroup"><button class="rbtn" onclick="installProgram(\'' + key + '\', false, false)"><span class="ricon">📥</span>Frisch installieren</button><div class="rlabel">Installation</div></div>' +
-      '<div class="rgroup"><button class="rbtn" onclick="startJob(\'/api/restore-program-data\', {{program: \'' + key + '\', dry_run: dryRun()}})"><span class="ricon">💾</span>Daten wiederherstellen</button><div class="rlabel">Daten</div></div>');
+      '<div class="rgroup"><button class="rbtn" onclick="installProgram(' + Q + key + Q + ', false, false)"><span class="ricon">📥</span>Programm installieren</button><div class="rlabel">Installation</div></div>' +
+      '<div class="rgroup"><button class="rbtn" onclick="startJob(' + Q + '/api/restore-program-data' + Q + ', {{program: ' + Q + key + Q + ', dry_run: dryRun()}})"><span class="ricon">💾</span>Daten wiederherstellen</button><div class="rlabel">Daten</div></div>' +
+      '<div class="rgroup"><button class="rbtn" onclick="startJob(' + Q + '/api/backup-now' + Q + ', {{program: ' + Q + key + Q + ', dry_run: dryRun()}})"><span class="ricon">🛡️</span>Backup erstellen</button><div class="rlabel">Backup</div></div>' +
+      '<div class="rgroup"><button class="rbtn" onclick="openEditPanel(' + Q + key + Q + ')"><span class="ricon">✏️</span>Einstellungen</button><div class="rlabel">Edit</div></div>');
   }} else if (oc.includes('/api/restore-sync')) {{
     const key = oc.split("target: '")[1].split("'")[0];
     setCtxTab('Ordner',
-      '<div class="rgroup"><button class="rbtn" onclick="startJob(\'/api/restore-sync\', {{target: \'' + key + '\', dry_run: dryRun()}})"><span class="ricon">💾</span>Daten wiederherstellen</button><div class="rlabel">Wiederherstellen</div></div>' +
-      '<div class="rgroup"><button class="rbtn" onclick="browseSync(\'' + key + '\', \'\')"><span class="ricon">📂</span>Durchsuchen</button><div class="rlabel">Inhalt</div></div>');
+      '<div class="rgroup"><button class="rbtn" onclick="startJob(' + Q + '/api/restore-sync' + Q + ', {{target: ' + Q + key + Q + ', dry_run: dryRun()}})"><span class="ricon">💾</span>Daten wiederherstellen</button><div class="rlabel">Wiederherstellen</div></div>' +
+      '<div class="rgroup"><button class="rbtn" onclick="startJob(' + Q + '/api/backup-now' + Q + ', {{target: ' + Q + key + Q + ', dry_run: dryRun()}})"><span class="ricon">🛡️</span>Backup erstellen</button><div class="rlabel">Backup</div></div>' +
+      '<div class="rgroup"><button class="rbtn" onclick="openEditPanel(' + Q + key + Q + ')"><span class="ricon">✏️</span>Einstellungen</button><div class="rlabel">Edit</div></div>');
   }}
 }});
+
+// ---- Edit-Panel (18): Backup-Parameter wie Veeams Edit-Job ----
+async function openEditPanel(key) {{
+  let p;
+  try {{ p = await (await fetch('/api/config?key=' + encodeURIComponent(key))).json(); }}
+  catch (e) {{ alert('Einstellungen konnten nicht geladen werden.'); return; }}
+  if (p.error) {{ alert(p.error); return; }}
+  const ep = $('editpanel');
+  ep.hidden = false;
+  ep.innerHTML =
+    '<div class="edit-head"><h2>✏️ Einstellungen: ' + p.name + '</h2>' +
+    '<button class="btn small" onclick="closeEditPanel()">✕ Schließen</button></div>' +
+    '<div class="edit-grid">' +
+    '<div class="edit-row"><span class="edit-label">Art</span><span>' + p.kind + '</span></div>' +
+    '<div class="edit-row"><span class="edit-label">Installationsart</span><span>' + p.install_type + '</span></div>' +
+    '<div class="edit-row"><span class="edit-label">Daten-Ordner</span><span class="mono">' + p.data_path + '</span></div>' +
+    '<div class="edit-row"><span class="edit-label">Backup-Speicherort</span><span class="mono">' + p.backup_dest + '</span></div>' +
+    '<div class="edit-row"><span class="edit-label">Zeitplan</span><span>' + p.schedule + '</span></div>' +
+    '<label class="edit-row"><span class="edit-label">Backup-Zeit (Stunde 0–23)</span>' +
+    '<input id="ep-hour" type="text" inputmode="numeric" placeholder="leer = jede Stunde" value="' + (p.hour || '') + '"></label>' +
+    '<label class="edit-row"><span class="edit-label">Backup aktiv</span>' +
+    '<input id="ep-active" type="checkbox"' + (p.active ? ' checked' : '') + '></label>' +
+    '<label class="edit-row"><span class="edit-label">Notiz</span>' +
+    '<input id="ep-note" type="text" value="' + (p.note || '').replace(/"/g, '&quot;') + '"></label>' +
+    '</div>' +
+    '<div class="edit-actions"><button class="btn primary" onclick="saveEditPanel(' + "'" + key + "'" + ')">💾 Speichern</button></div>';
+  ep.scrollIntoView({{behavior: 'smooth', block: 'start'}});
+}}
+function closeEditPanel() {{ $('editpanel').hidden = true; }}
+async function saveEditPanel(key) {{
+  const body = {{ key: key,
+    hour: $('ep-hour').value.trim(),
+    active: $('ep-active').checked,
+    note: $('ep-note').value }};
+  const r = await fetch('/api/config-save', {{ method: 'POST',
+    headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify(body) }});
+  const j = await r.json();
+  if (j.ok) {{ closeEditPanel(); alert('Einstellungen gespeichert.'); }}
+  else alert(j.error || 'Speichern fehlgeschlagen.');
+}}
 
 async function statusPoll() {{
   let j;
