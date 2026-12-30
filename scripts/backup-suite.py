@@ -1108,6 +1108,7 @@ def job_monitor_status():
                 "next": _fmt_sysd_time(tim.get("NextElapseUSecRealtime", "")),
                 "timer_active": tim.get("ActiveState") == "active", "skipped": False,
                 "schedule": {"timer_unit": j["timer"], "oncalendar": td.get("OnCalendar", "—"),
+                             "human": _human_schedule(_parse_oncalendar(td.get("OnCalendar", ""))),
                              "persistent": td.get("Persistent", "false") == "true",
                              "randomized_delay": td.get("RandomizedDelaySec", ""),
                              "service_unit": j["service"], "type": sd.get("Type", "—"),
@@ -2937,7 +2938,7 @@ function renderJobs(jobs) {{
       '<div class="tchildren" hidden><div class="schedule-box">' +
       '<div class="sb-title">⏱ Zeitplan (systemd-Timer)</div>' +
       '<div class="sb-row"><span>Timer-Unit:</span> <code>' + (s.timer_unit || '—') + '</code></div>' +
-      '<div class="sb-row"><span>Zeitplan:</span> <code>' + (s.oncalendar || '—') + '</code>' +
+      '<div class="sb-row"><span>Zeitplan:</span> <strong>' + (s.human || '—') + '</strong> <code>(' + (s.oncalendar || '—') + ')</code>' +
       (s.persistent ? ' · Persistent (Nachlauf nach Neustart)' : '') +
       (s.randomized_delay ? ' · Zufallsverzögerung: ' + s.randomized_delay : '') + '</div>' +
       '<div class="sb-row"><span>Timer aktiv:</span> ' + (j.timer_active ? '✓ ja' : '✘ nein') +
