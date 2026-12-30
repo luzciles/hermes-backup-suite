@@ -106,9 +106,14 @@ def snapshot():
         snap["config.yaml_sha256"] = hashlib.sha256(open(cfg, "rb").read()).hexdigest()
     home_hermes = os.path.join(os.path.expanduser("~"), ".hermes")
     churn_dirs = {"checkpoints", "cache", "logs", "log", "cron",
-                  ".curator_backups", ".locks"}
+                  ".curator_backups", ".locks", "bot_relay", "runtime",
+                  "pending", "composer-pastes", "installs", "skills"}
     churn_files = {".usage.json", ".curator_ledger.jsonl",
-                   ".skills_prompt_snapshot.json"}
+                   ".skills_prompt_snapshot.json", "gateway-connections.json",
+                   "gateway_state.json", "processes.json",
+                   "spawn-ledger.json", "channel_directory.json",
+                   "auth.json", "provider_models_cache.json",
+                   "sync_seen.json"}
     count = 0
     for root, dirs, files in os.walk(home_hermes):
         rel = os.path.relpath(root, home_hermes)
