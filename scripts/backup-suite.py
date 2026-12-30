@@ -987,6 +987,103 @@ def _unit_detail(unit):
                     detail[k] = v
     return detail
 
+def _parse_oncalendar(expr):
+    """OnCalendar-Ausdruck in Formular-Felder zerlegen (best effort)."""
+    cfg = {"freq": "daily", "interval": 1, "start": "00:00", "days": [],
+           "persistent": True, "raw": expr}
+    if expr == "hourly":
+        cfg.update(freq="hourly", start="00:00")
+        return cfg
+    m2 = re.match(r"^(?:([A-Za-z,]+)\s+)?\*\-\*-\*\s+(\*/\d+|\*|\d\d):(\d\d):(\d\d)$", expr)
+    if m2:
+        days_s, hour_s, minute, _sec = m2.groups()
+        if days_s:
+            cfg["days"] = [d.strip() for d in days_s.split(",") if d.strip()]
+            cfg.update(freq="weekly", start=f"{hour_s}:{minute}")
+        elif hour_s.startswith("*/"):
+            cfg.update(freq="interval", interval=int(hour_s[2:]), start=f"00:{minute}")
+        elif hour_s == "*":
+            cfg.update(freq="hourly", start=f"00:{minute}")
+        else:
+            cfg.update(freq="daily", start=f"{hour_s}:{minute}")
+        return cfg
+    return cfg
+
+def _build_oncalendar(cfg):
+    freq = cfg.get("freq", "daily")
+    start = cfg.get("start", "00:00") or "00:00"
+    hh, mm = (start.split(":") + ["00"])[:2]
+    hh, mm = hh.zfill(2), mm.zfill(2)
+    if freq == "hourly":
+        return f"*-*-* *:{mm}:00"
+    if freq == "interval":
+        n = max(1, min(23, int(cfg.get("interval", 1) or 1)))
+        return f"*-*-* */{n}:{mm}:00"
+    if freq == "weekly":
+        days = [d for d in cfg.get("days", []) if d in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")]
+        if not days:
+            raise ValueError("Für wöchentlich mindestens einen Tag wählen.")
+        return f"{','.join(days)} *-*-* {hh}:{mm}:00"
+    return f"*-*-* {hh}:{mm}:00"
+
+def _human_schedule(cfg):
+    freq = cfg.get("freq", "daily")
+    if freq == "hourly":
+        return f"Stündlich (ab {cfg.get('start', '00:00')})"
+    if freq == "interval":
+        return f"Alle {cfg.get('interval', 1)} Stunden (ab {cfg.get('start', '00:00')})"
+    if freq == "weekly":
+        days = {"Mon": "Mo", "Tue": "Di", "Wed": "Mi", "Thu": "Do",
+                "Fri": "Fr", "Sat": "Sa", "Sun": "So"}
+        return f"Wöchentlich {', '.join(days.get(d, d) for d in cfg.get('days', []))} um {cfg.get('start', '00:00')}"
+    return f"Täglich um {cfg.get('start', '00:00')}"
+
+def read_timer(key):
+    entry = next((j for j in JOB_MONITOR if j["key"] == key), None)
+    if not entry:
+        return None
+    td = _unit_detail(entry["timer"])
+    cfg = _parse_oncalendar(td.get("OnCalendar", "hourly"))
+    cfg.update(key=key, name=entry["name"], timer_unit=entry["timer"],
+               service_unit=entry["service"],
+               persistent=td.get("Persistent", "false") == "true")
+    cfg["human"] = _human_schedule(cfg)
+    return cfg
+
+def save_timer(key, cfg):
+    entry = next((j for j in JOB_MONITOR if j["key"] == key), None)
+    if not entry:
+        return False, "Unbekannter Job"
+    try:
+        expr = _build_oncalendar(cfg)
+    except (ValueError, KeyError) as e:
+        return False, str(e)
+    try:
+        r = subprocess.run(["systemd-analyze", "calendar", expr],
+                           capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            return False, "Ungültiger Zeitplan: " + ((r.stderr or r.stdout).strip().splitlines() or ["?"])[0]
+    except Exception as e:
+        return False, f"Validierung fehlgeschlagen: {e}"
+    path = os.path.expanduser(f"~/.config/systemd/user/{entry['timer']}")
+    try:
+        if os.path.isfile(path):
+            bak = path + ".bak-" + datetime.now().strftime("%Y%m%d-%H%M%S")
+            shutil.copy2(path, bak)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"[Unit]\nDescription={entry['name']} (Zeitplan via Backup Suite)\n\n"
+                    f"[Timer]\nOnCalendar={expr}\n"
+                    f"Persistent={'true' if cfg.get('persistent', True) else 'false'}\n\n"
+                    f"[Install]\nWantedBy=timers.target\n")
+        subprocess.run(["systemctl", "--user", "daemon-reload"], timeout=30)
+        subprocess.run(["systemctl", "--user", "restart", entry["timer"]], timeout=30)
+        st = _sysctl_show(entry["timer"], ["ActiveState", "NextElapseUSecRealtime"])
+        if st.get("ActiveState") != "active":
+            return False, "Timer wurde nicht aktiviert — prüfe systemctl --user status " + entry["timer"]
+        return True, f"Gespeichert. Nächster Lauf: {_fmt_sysd_time(st.get('NextElapseUSecRealtime', ''))}"
+    except OSError as e:
+        return False, str(e)
+
 def job_monitor_status():
     jobs = []
     for j in JOB_MONITOR:
@@ -1955,6 +2052,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, params)
         elif route == "/api/jobs":
             self._json(200, {"jobs": job_monitor_status()})
+        elif route == "/api/timer":
+            cfg = read_timer(parse_qs(urlparse(self.path).query).get("key", [""])[0])
+            if cfg is None:
+                self._json(404, {"ok": False, "error": "Unbekannter Job"})
+            else:
+                self._json(200, {"ok": True, "timer": cfg})
         elif route == "/api/script":
             s = read_script(parse_qs(urlparse(self.path).query).get("key", [""])[0])
             if s is None:
@@ -2151,6 +2254,9 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/script-save":
             ok, msg = save_script(str(payload.get("key", "")), str(payload.get("content", "")))
             self._json(200 if ok else 400, {"ok": ok, "message": msg})
+        elif route == "/api/timer-save":
+            ok, msg = save_timer(str(payload.get("key", "")), payload)
+            self._json(200 if ok else 400, {"ok": ok, "message": msg})
         elif route == "/api/run-now":
             entry = next((j for j in JOB_MONITOR if j["key"] == str(payload.get("key", ""))), None)
             if not entry:
@@ -2337,6 +2443,15 @@ PAGE_TEMPLATE = """<!doctype html>
   #sudo-modal[hidden] {{ display: none; }}
   .modal-box {{ background: #000; border: 1px solid #444; border-radius: 12px;
                 padding: 20px; width: 360px; max-width: 90vw; }}
+  .tm-field {{ display: block; margin: 10px 0; font-size: 13px; }}
+  .tm-field select, .tm-field input[type="time"], .tm-field input[type="number"] {{
+    width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px;
+    background: #111; color: #fff; border: 1px solid #444; border-radius: 8px; }}
+  .tm-field fieldset {{ border: 1px solid #333; border-radius: 8px; padding: 8px 12px; }}
+  .tm-field fieldset label {{ margin-right: 12px; }}
+  .tm-result {{ font-size: 13px; min-height: 18px; margin: 6px 0; }}
+  .tm-result.ok {{ color: #6fd08c; }}
+  .tm-result.bad {{ color: #f28b82; }}
   .modal-box input {{ width: 100%; box-sizing: border-box; margin: 10px 0; padding: 8px;
                       background: #111; color: #fff; border: 1px solid #444; border-radius: 8px; }}
   .modal-actions {{ display: flex; gap: 8px; justify-content: flex-end; }}
@@ -2506,6 +2621,44 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
     <div class="modal-actions">
       <button class="btn small" onclick="closeScriptEditor()">Abbrechen</button>
       <button class="btn primary" onclick="saveScriptEditor()">💾 Speichern</button>
+    </div>
+  </div>
+</div>
+
+<div id="timer-modal" hidden>
+  <div class="modal-box">
+    <h3 id="tm-title">⏱ Zeitplan bearbeiten</h3>
+    <p id="tm-current" class="mono"></p>
+    <label class="tm-field">Wie oft soll es laufen?
+      <select id="tm-freq" onchange="tmFreqChange()">
+        <option value="hourly">Stündlich</option>
+        <option value="interval">Alle N Stunden</option>
+        <option value="daily">Täglich</option>
+        <option value="weekly">Wöchentlich (an gewählten Tagen)</option>
+      </select>
+    </label>
+    <label class="tm-field" id="tm-interval-row">Alle wie viele Stunden?
+      <input type="number" id="tm-interval" min="1" max="23" value="2">
+    </label>
+    <label class="tm-field">Ab wann soll es beginnen (Startzeit)?
+      <input type="time" id="tm-start" value="02:00">
+    </label>
+    <fieldset class="tm-field" id="tm-days">
+      <legend>An welchen Tagen?</legend>
+      <label><input type="checkbox" data-day="Mon"> Mo</label>
+      <label><input type="checkbox" data-day="Tue"> Di</label>
+      <label><input type="checkbox" data-day="Wed"> Mi</label>
+      <label><input type="checkbox" data-day="Thu"> Do</label>
+      <label><input type="checkbox" data-day="Fri"> Fr</label>
+      <label><input type="checkbox" data-day="Sat"> Sa</label>
+      <label><input type="checkbox" data-day="Sun"> So</label>
+    </fieldset>
+    <label class="tm-field"><input type="checkbox" id="tm-persistent" checked>
+      Nach Neustart verpasste Läufe nachholen (Persistent)</label>
+    <div id="tm-result" class="tm-result"></div>
+    <div class="modal-actions">
+      <button class="btn small" onclick="closeTimerEditor()">Abbrechen</button>
+      <button class="btn primary" onclick="saveTimerEditor()">💾 Speichern</button>
     </div>
   </div>
 </div>
@@ -2793,6 +2946,7 @@ function renderJobs(jobs) {{
       ' · Typ: ' + (s.type || '—') + '</div>' +
       '<div class="sb-row"><span>Startet:</span> <code>' + (s.exec_start || '—') + '</code></div>' +
       (s.description ? '<div class="sb-row"><span>Beschreibung:</span> ' + s.description + '</div>' : '') +
+      '<div class="sb-row"><button class="btn small" onclick="openTimerEditor(' + "'" + j.key + "'" + ')">✏️ Zeitplan bearbeiten</button></div>' +
       '</div></div></div>';
   }}).join('');
 }}
@@ -2807,6 +2961,48 @@ async function openScriptEditor(key) {{
   $('script-modal').hidden = false;
 }}
 function closeScriptEditor() {{ $('script-modal').hidden = true; }}
+
+// ---- Zeitplan-Editor (25): systemd-Timer per GUI bearbeiten ----
+let tmKey = null;
+function tmFreqChange() {{
+  const f = $('tm-freq').value;
+  $('tm-interval-row').hidden = f !== 'interval';
+  $('tm-days').hidden = f !== 'weekly';
+}}
+async function openTimerEditor(key) {{
+  const r = await (await fetch('/api/timer?key=' + encodeURIComponent(key))).json();
+  if (!r.ok) {{ alert(r.error || 'Fehler'); return; }}
+  tmKey = key;
+  const t = r.timer;
+  $('tm-title').textContent = '⏱ Zeitplan: ' + t.name;
+  $('tm-current').textContent = 'Aktuell: ' + t.human + '  (' + t.raw + ')';
+  $('tm-freq').value = t.freq;
+  $('tm-interval').value = t.interval || 1;
+  $('tm-start').value = t.start || '00:00';
+  document.querySelectorAll('#tm-days input[data-day]').forEach(function (cb) {{
+    cb.checked = (t.days || []).includes(cb.dataset.day);
+  }});
+  $('tm-persistent').checked = !!t.persistent;
+  $('tm-result').textContent = ''; $('tm-result').className = 'tm-result';
+  tmFreqChange();
+  $('timer-modal').hidden = false;
+}}
+function closeTimerEditor() {{ $('timer-modal').hidden = true; }}
+async function saveTimerEditor() {{
+  if (!tmKey) return;
+  const days = [...document.querySelectorAll('#tm-days input[data-day]:checked')].map(cb => cb.dataset.day);
+  const payload = {{ key: tmKey, freq: $('tm-freq').value,
+    interval: parseInt($('tm-interval').value, 10) || 1,
+    start: $('tm-start').value || '00:00', days: days,
+    persistent: $('tm-persistent').checked }};
+  const res = await fetch('/api/timer-save', {{ method: 'POST',
+    headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(payload) }});
+  const r = await res.json();
+  const out = $('tm-result');
+  out.textContent = r.ok ? '✓ ' + r.message : '✘ ' + r.message;
+  out.className = 'tm-result ' + (r.ok ? 'ok' : 'bad');
+  if (r.ok) loadJobs();
+}}
 async function saveScriptEditor() {{
   const r = await fetch('/api/script-save', {{ method: 'POST',
     headers: {{ 'Content-Type': 'application/json' }},
