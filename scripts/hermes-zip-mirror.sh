@@ -1,13 +1,13 @@
 #!/bin/bash
 # Zweitkopie der hermes-Backups auf der zweiten Platte (stuendlich).
-# Quelle: ~/Nextcloud Luzcile/hermes/ (hermes-*, hermes-webui-*, hermes-system-*)
+# Quelle: ~/Nextcloud Luzcile/Backup suite/hermes/ (hermes-*, hermes-webui-*, hermes-system-*)
 # Ziel:   /mnt/e4f4576e-7971-4839-967b-2fb43796dfb5/hermes-backup/
 # Schutz, falls der Nextcloud-Server ausfaellt. Nicht gemountet -> stiller Abbruch.
 # Aenderungspruefung: nur spiegeln, wenn ein neues Backup-ZIP seit dem
 # letzten Lauf existiert (Marker-Datei). Status in ~/.hermes-zip-mirror-status.json.
 set -euo pipefail
 
-SRC="$HOME/Nextcloud Luzcile/hermes"
+SRC="$HOME/Nextcloud Luzcile/Backup suite/hermes"
 DST="/mnt/e4f4576e-7971-4839-967b-2fb43796dfb5/hermes-backup"
 LOG="$HOME/.hermes-zip-mirror.log"
 STATUS="$HOME/.hermes-zip-mirror-status.json"

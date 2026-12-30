@@ -45,8 +45,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 HOME = os.path.expanduser("~")
-BACKUP_DIR = os.path.join(HOME, "Nextcloud Luzcile", "hermes")
 NC = os.path.join(HOME, "Nextcloud Luzcile")
+NC_BACKUP = os.path.join(NC, "Backup suite")
+BACKUP_DIR = os.path.join(NC_BACKUP, "hermes")
 MIRROR_DIR = "/mnt/e4f4576e-7971-4839-967b-2fb43796dfb5/hermes-backup"
 STATUS_FILE = os.path.join(HOME, ".hermes-backup-status.json")
 SYNC_STATUS_FILE = os.path.join(HOME, ".werkbank-sync-status.json")
@@ -72,21 +73,21 @@ SYNC_TARGETS = [
      "was": "Die Einstellungen von Amethyst selbst (amethyst.ini, Handler, Sprachen, Logs, Download-Cache).",
      "macht": "Stellt die Amethyst-Einstellungen wieder her, damit der Mod-Manager wie vorher arbeitet.",
      "beinhaltet": "amethyst.ini, Handler-Konfiguration, Sprachen, Logs und Download-Cache.",
-     "src": os.path.join(NC, "amethyst", "config"),
+     "src": os.path.join(NC_BACKUP, "amethyst", "config"),
      "dst": os.path.join(HOME, ".config", "AmethystModManager"), "flags": ["--delete"]},
     {"key": "amethyst-share", "name": "Amethyst-Share",
      "desc": "Daten & Zwischenspeicher des Mod-Managers",
      "was": "Gemeinsame Amethyst-Daten (freigegebene Konfigurationen und Zwischenspeicher).",
      "macht": "Stellt die gemeinsamen Amethyst-Daten wieder her.",
      "beinhaltet": "Freigegebene Konfigurationen und Zwischenspeicher des Mod-Managers.",
-     "src": os.path.join(NC, "amethyst", "share"),
+     "src": os.path.join(NC_BACKUP, "amethyst", "share"),
      "dst": os.path.join(HOME, ".local", "share", "AmethystModManager"), "flags": ["--delete"]},
     {"key": "amethyst-flatpak", "name": "Amethyst-Flatpak-Daten",
      "desc": "Gesamte Daten des Amethyst-Flatpaks (ohne Cache)",
      "was": "Die Daten des Amethyst-Flatpak-Programms (lokaler Speicher, ohne Cache).",
      "macht": "Stellt den lokalen Speicher des Amethyst-Flatpaks wieder her.",
      "beinhaltet": "Gesamte Daten des Amethyst-Flatpaks (ohne Cache).",
-     "src": os.path.join(NC, "amethyst", "flatpak-data"),
+     "src": os.path.join(NC_BACKUP, "amethyst", "flatpak-data"),
      "dst": os.path.join(HOME, ".var", "app", "io.github.Amethyst.ModManager", "data"),
      "flags": ["--delete", "--exclude", "cache/"]},
     {"key": "games", "name": "Amethyst Games (Profile + aktive Mods)",
@@ -94,14 +95,14 @@ SYNC_TARGETS = [
      "was": "Die gemoddeten Spiel-Profile mit allen aktiven Mods und Einstellungen.",
      "macht": "Stellt die Mod-Profile jedes Spiels wieder her — einzeln pro Spiel oder alle zusammen.",
      "beinhaltet": "Je Spiel: Mods, Profile, Deploy-Status und Einstellungen (Fallout 4, Starfield, Monster Hunter Wilds, …).",
-     "src": os.path.join(NC, "amethyst", "games"),
+     "src": os.path.join(NC_BACKUP, "amethyst", "games"),
      "dst": os.path.join(HOME, "Games", "Amethyst"), "flags": ["--delete"]},
     {"key": "prism", "name": "Prism Launcher (Minecraft-Instanzen)",
      "desc": "Minecraft-Instanzen, Mods & Welten",
      "was": "Deine Minecraft-Instanzen mit ihren Mods, Einstellungen und gespeicherten Welten.",
      "macht": "Stellt alle Minecraft-Instanzen wieder her, damit du sofort weiterspielen kannst.",
      "beinhaltet": "Alle Instanzen mit Mods, Einstellungen und Welten.",
-     "src": os.path.join(NC, "prism-launcher", "data"),
+     "src": os.path.join(NC_BACKUP, "prism-launcher", "data"),
      "dst": os.path.join(HOME, ".var", "app", "org.prismlauncher.PrismLauncher", "data"),
      "flags": ["--delete"]},
     {"key": "mailcraft-files", "name": "Mailcraft (Konto-Dateien)",
@@ -109,35 +110,35 @@ SYNC_TARGETS = [
      "was": "Deine E-Mail-Konten und Nachrichten-Archive des E-Mail-Clients Mailcraft.",
      "macht": "Stellt deine E-Mail-Konten und Nachrichten wieder her.",
      "beinhaltet": "Die Konto-Dateien (z. B. luzcile-buys@luzcile.de) mit Nachrichten-Archiven.",
-     "src": os.path.join(NC, "mailcraft", "files"),
+     "src": os.path.join(NC_BACKUP, "mailcraft", "files"),
      "dst": os.path.join(HOME, "Dokumente", "MailCraft Files"), "flags": ["--delete"]},
     {"key": "mailcraft-share", "name": "Mailcraft (Share)",
      "desc": "Daten & Einstellungen des E-Mail-Clients",
      "was": "Die Daten und Einstellungen des E-Mail-Clients Mailcraft.",
      "macht": "Stellt die Mailcraft-Einstellungen wieder her.",
      "beinhaltet": "Daten und Einstellungen des E-Mail-Clients.",
-     "src": os.path.join(NC, "mailcraft", "share"),
+     "src": os.path.join(NC_BACKUP, "mailcraft", "share"),
      "dst": os.path.join(HOME, ".local", "share", "mailcraft"), "flags": ["--delete"]},
     {"key": "steam", "name": "Steam-Userdata",
      "desc": "Spiel-Einstellungen, Controller-Configs & Screenshots",
      "was": "Deine Steam-Einstellungen: Spiel-Einstellungen, Controller-Konfigurationen und Screenshots.",
      "macht": "Stellt deine Steam-Einstellungen wieder her (die Spiele selbst lädst du über Steam neu).",
      "beinhaltet": "Spiel-Einstellungen, Controller-Configs und Screenshots.",
-     "src": os.path.join(NC, "steam", "userdata"),
+     "src": os.path.join(NC_BACKUP, "steam", "userdata"),
      "dst": os.path.join(HOME, ".local", "share", "Steam", "userdata"), "flags": []},
     {"key": "obsidian-vault", "name": "Obsidian-Vault",
      "desc": "Notizen, Plugins & Workspace-Einstellungen",
      "was": "Dein Obsidian-Vault (z. B. Torbens-Vault) mit allen Notizen, Plugins und der Arbeitsplatz-Anordnung.",
      "macht": "Stellt den kompletten Vault wieder her, inkl. Plugins und Einstellungen.",
      "beinhaltet": "Alle Notizen, Plugins, Workspace-Einstellungen und das .obsidian-Verzeichnis.",
-     "src": os.path.join(NC, "obsidian-vault"),
+     "src": os.path.join(NC_BACKUP, "obsidian-vault"),
      "dst": os.path.join(HOME, "Dokumente", "obsidian", "Torbens-Vault"), "flags": ["--delete"]},
     {"key": "dokumente", "name": "Dokumente",
      "desc": "Eigene Dokumente (ohne MailCraft Files)",
      "was": "Deine eigenen Dokumente aus dem Ordner Dokumente.",
      "macht": "Stellt alle Dokumente wieder her.",
      "beinhaltet": "Alle Dateien im Ordner Dokumente (ohne MailCraft Files).",
-     "src": os.path.join(NC, "dokumente"),
+     "src": os.path.join(NC_BACKUP, "dokumente"),
      "dst": os.path.join(HOME, "Dokumente"),
      "flags": ["--delete", "--exclude", "MailCraft Files/"]},
     {"key": "config", "name": "App-Configs (~/.config)",
@@ -145,56 +146,56 @@ SYNC_TARGETS = [
      "was": "Die Einstellungen aller Anwendungen im Ordner .config (ohne Cache).",
      "macht": "Stellt die App-Einstellungen wieder her, damit Programme wie vorher aussehen und arbeiten.",
      "beinhaltet": "Einstellungen aller Anwendungen (ohne Cache).",
-     "src": os.path.join(NC, "config"),
+     "src": os.path.join(NC_BACKUP, "config"),
      "dst": os.path.join(HOME, ".config"), "flags": []},
     {"key": "appimages", "name": "AppImages",
      "desc": "Tragbare Programme (Unsloth, LiquidFrames, …)",
      "was": "Tragbare Programme als einzelne Dateien (Unsloth, LiquidFrames, Goverlay, …) — die Datei IST das Programm.",
      "macht": "Stellt die AppImage-Dateien wieder her; frisch installieren lädt die neueste Version von GitHub.",
      "beinhaltet": "Alle AppImage-Dateien aus dem Ordner AppImages.",
-     "src": os.path.join(NC, "appimages"),
+     "src": os.path.join(NC_BACKUP, "appimages"),
      "dst": os.path.join(HOME, "AppImages"), "flags": ["--delete"]},
     {"key": "flatpak-data", "name": "Flatpak-Daten (alle Apps)",
      "desc": "Nutzerdaten aller Flatpaks (ohne Cache)",
      "was": "Die Nutzerdaten aller Flatpak-Programme (ohne Cache).",
      "macht": "Stellt die Daten aller Flatpak-Programme wieder her — nur nach Prüfung, ob die Programme installiert sind.",
      "beinhaltet": "Nutzerdaten aller Flatpaks (ohne Cache).",
-     "src": os.path.join(NC, "flatpak-data"),
+     "src": os.path.join(NC_BACKUP, "flatpak-data"),
      "dst": os.path.join(HOME, ".var", "app"), "flags": ["SPECIAL"]},
     {"key": "desktop", "name": "Schreibtisch",
      "desc": "Dateien auf dem Schreibtisch",
      "was": "Dein Schreibtisch-Ordner mit losen Dateien.",
      "macht": "Stellt die Schreibtisch-Dateien wieder her — einzeln oder alle.",
      "beinhaltet": "Alle Dateien auf dem Schreibtisch.",
-     "src": os.path.join(NC, "desktop"),
+     "src": os.path.join(NC_BACKUP, "desktop"),
      "dst": os.path.join(HOME, "Schreibtisch"), "flags": ["--delete"]},
     {"key": "downloads", "name": "Downloads",
      "desc": "Heruntergeladene Dateien",
      "was": "Dein Download-Ordner für heruntergeladene Dateien.",
      "macht": "Stellt heruntergeladene Dateien wieder her — einzeln oder alle.",
      "beinhaltet": "Alle Dateien im Download-Ordner.",
-     "src": os.path.join(NC, "downloads"),
+     "src": os.path.join(NC_BACKUP, "downloads"),
      "dst": os.path.join(HOME, "Downloads"), "flags": ["--delete"]},
     {"key": "musik", "name": "Musik",
      "desc": "Musikdateien",
      "was": "Deine Musikdateien.",
      "macht": "Stellt deine Musik wieder her — einzeln oder alle.",
      "beinhaltet": "Alle Musikdateien.",
-     "src": os.path.join(NC, "musik"),
+     "src": os.path.join(NC_BACKUP, "musik"),
      "dst": os.path.join(HOME, "Musik"), "flags": ["--delete"]},
     {"key": "bilder", "name": "Bilder",
      "desc": "Bilder und Fotos",
      "was": "Deine Bilder und Fotos.",
      "macht": "Stellt deine Bilder wieder her — einzeln oder alle.",
      "beinhaltet": "Alle Bilder und Fotos (inkl. Bildschirmfotos, Screenshots).",
-     "src": os.path.join(NC, "bilder"),
+     "src": os.path.join(NC_BACKUP, "bilder"),
      "dst": os.path.join(HOME, "Bilder"), "flags": ["--delete"]},
     {"key": "videos", "name": "Videos",
      "desc": "Videodateien",
      "was": "Deine Videos (inkl. Bildschirmaufnahmen).",
      "macht": "Stellt deine Videos wieder her — einzeln oder alle.",
      "beinhaltet": "Alle Videodateien (inkl. Bildschirmaufnahmen).",
-     "src": os.path.join(NC, "videos"),
+     "src": os.path.join(NC_BACKUP, "videos"),
      "dst": os.path.join(HOME, "Videos"), "flags": ["--delete"]},
 ]
 TARGET_BY_KEY = {t["key"]: t for t in SYNC_TARGETS}
@@ -390,7 +391,7 @@ def flatpak_program_entry(app):
             "status": (lambda fid=fid: "installiert" if _flatpak_installed(fid) else "FEHLT")}
 
 def _restore_flatpak_data_dir(flatpak_id, dry_run=False):
-    src = os.path.join(NC, "flatpak-data", flatpak_id)
+    src = os.path.join(NC_BACKUP, "flatpak-data", flatpak_id)
     dst = os.path.join(HOME, ".var", "app", flatpak_id)
     if not os.path.isdir(src):
         job_note(f"  Keine Flatpak-Daten-Kopie für {flatpak_id} ({src})")
@@ -918,7 +919,7 @@ def entry_params(key):
         p = APPIMAGE_BY_KEY[key]
         return {**base, "name": p["name"], "kind": "Programm",
                 "install_type": "appimage", "data_path": os.path.join(HOME, "AppImages"),
-                "backup_dest": os.path.join(NC, "appimages"),
+                "backup_dest": os.path.join(NC_BACKUP, "appimages"),
                 "schedule": "Stündlich mit Änderungsprüfung"}
     if key in HERMES_PLUGINS:
         return {**base, "name": HERMES_PLUGINS[key]["name"], "kind": "Hermes-Plugin",
@@ -930,14 +931,14 @@ def entry_params(key):
         name = next((a["name"] for a in installed_flatpaks() if a["id"] == fid), fid)
         return {**base, "name": name, "kind": "Programm", "install_type": "flatpak",
                 "data_path": os.path.join(HOME, ".var", "app", fid),
-                "backup_dest": os.path.join(NC, "flatpak-data", fid),
+                "backup_dest": os.path.join(NC_BACKUP, "flatpak-data", fid),
                 "schedule": "Stündlich mit Änderungsprüfung"}
     if key.startswith("dnf-"):
         pkg = key[len("dnf-"):]
         name = next((a["name"] for a in dnf_apps() if a["pkg"] == pkg), pkg)
         return {**base, "name": name, "kind": "Programm", "install_type": "dnf",
                 "data_path": os.path.join(HOME, ".config", pkg),
-                "backup_dest": os.path.join(NC, "config", pkg),
+                "backup_dest": os.path.join(NC_BACKUP, "config", pkg),
                 "schedule": "Stündlich mit Änderungsprüfung"}
     return None
 
@@ -956,7 +957,7 @@ JOB_MONITOR = [
      "desc": "ZIPs auf die zweite Platte, stündlich (nur bei neuen ZIPs)"},
     {"key": "kicoding-nextcloud-sync", "name": "Kicoding-Sync", "script": "kicoding-nextcloud-sync.sh",
      "service": "kicoding-nextcloud-sync.service", "timer": "kicoding-nextcloud-sync.timer",
-     "desc": "ICM-Projekte → Nextcloud/kicoding, stündlich (nur bei Änderungen)"},
+     "desc": "ICM-Projekte → Nextcloud/Backup suite/kicoding, stündlich (nur bei Änderungen)"},
 ]
 
 def _sysctl_show(unit, props):
@@ -1304,13 +1305,13 @@ def _mailcraft_installed():
 # Sync-Ziel -> (Anzeigename, Prüf-Funktion, Install-Hinweis, hart?)
 SYNC_DEPS = {
     "amethyst-config": ("Amethyst (Mod-Manager)", _amethyst_installed,
-                        "flatpak install -y io.github.Amethyst.ModManager  — oder AppImage aus Nextcloud/appimages/ nach ~/AppImages/ kopieren", True),
+                        "flatpak install -y io.github.Amethyst.ModManager  — oder AppImage aus Nextcloud/Backup suite/appimages/ nach ~/AppImages/ kopieren", True),
     "amethyst-share": ("Amethyst (Mod-Manager)", _amethyst_installed,
-                       "flatpak install -y io.github.Amethyst.ModManager  — oder AppImage aus Nextcloud/appimages/ nach ~/AppImages/ kopieren", True),
+                       "flatpak install -y io.github.Amethyst.ModManager  — oder AppImage aus Nextcloud/Backup suite/appimages/ nach ~/AppImages/ kopieren", True),
     "amethyst-flatpak": ("Amethyst (Mod-Manager)", _amethyst_installed,
                          "flatpak install -y io.github.Amethyst.ModManager", True),
     "games": ("Amethyst (Mod-Manager)", _amethyst_installed,
-              "flatpak install -y io.github.Amethyst.ModManager  — oder AppImage aus Nextcloud/appimages/ nach ~/AppImages/ kopieren", True),
+              "flatpak install -y io.github.Amethyst.ModManager  — oder AppImage aus Nextcloud/Backup suite/appimages/ nach ~/AppImages/ kopieren", True),
     "prism": ("Prism Launcher", lambda: _flatpak_installed("org.prismlauncher.PrismLauncher"),
               "flatpak install -y org.prismlauncher.PrismLauncher", True),
     "obsidian-vault": ("Obsidian", lambda: _flatpak_installed("md.obsidian.Obsidian"),
@@ -1359,7 +1360,7 @@ def restore_sync_target(t, dry_run=False):
 
 def restore_flatpak_app(app, dry_run=False):
     """Einzelne Flatpak-App nach Prüfung wiederherstellen (Verdikt-Logik)."""
-    app_dir = os.path.join(NC, "flatpak-data", app)
+    app_dir = os.path.join(NC_BACKUP, "flatpak-data", app)
     if not os.path.isdir(app_dir):
         job_note(f"  übersprungen: {app} (Backup fehlt)")
         return True
@@ -1386,7 +1387,7 @@ def restore_flatpak_app(app, dry_run=False):
 
 
 def restore_flatpak_data(dry_run=False):
-    src = os.path.join(NC, "flatpak-data")
+    src = os.path.join(NC_BACKUP, "flatpak-data")
     if not os.path.isdir(src):
         job_note("  übersprungen: Flatpak-Kopie fehlt")
         return True

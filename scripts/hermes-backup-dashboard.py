@@ -25,24 +25,25 @@ SYNC_STATUS_FILE = os.path.expanduser("~/.werkbank-sync-status.json")
 MIRROR_STATUS_FILE = os.path.expanduser("~/.hermes-zip-mirror-status.json")
 KICODING_STATUS_FILE = os.path.expanduser("~/.kicoding-sync-status.json")
 SYNC_LOG = os.path.expanduser("~/.werkbank-sync.log")
-BACKUP_DIR = os.path.expanduser("~/Nextcloud Luzcile/hermes")
-MIRROR_DIR = "/mnt/e4f4576e-7971-4839-967b-2fb43796dfb5/hermes-backup"
 NC = os.path.expanduser("~/Nextcloud Luzcile")
+NC_BACKUP = os.path.join(NC, "Backup suite")
+BACKUP_DIR = os.path.join(NC_BACKUP, "hermes")
+MIRROR_DIR = "/mnt/e4f4576e-7971-4839-967b-2fb43796dfb5/hermes-backup"
 OUTPUT_FILE = os.path.join(BACKUP_DIR, "hermes-backup-dashboard.html")
 MAX_BACKUPS = 14
 
 # Nextcloud-Sync-Ziele: (Anzeigename, Zielverzeichnis)
 SYNC_TARGETS = [
-    ("Werkbank (live, Nextcloud-Client)", os.path.join(NC, "Werkbank")),
-    ("Amethyst (Profile + Games)", os.path.join(NC, "amethyst")),
-    ("Prism Launcher", os.path.join(NC, "prism-launcher")),
-    ("Mailcraft", os.path.join(NC, "mailcraft")),
-    ("Steam-Userdata", os.path.join(NC, "steam")),
-    ("Obsidian-Vault", os.path.join(NC, "obsidian-vault")),
-    ("Flatpak-Daten", os.path.join(NC, "flatpak-data")),
-    ("Dokumente", os.path.join(NC, "dokumente")),
-    ("App-Configs", os.path.join(NC, "config")),
-    ("Kicoding (Sicherheitskopie)", os.path.join(NC, "kicoding")),
+    ("Werkbank (live, Nextcloud-Client)", os.path.join(NC_BACKUP, "Werkbank")),
+    ("Amethyst (Profile + Games)", os.path.join(NC_BACKUP, "amethyst")),
+    ("Prism Launcher", os.path.join(NC_BACKUP, "prism-launcher")),
+    ("Mailcraft", os.path.join(NC_BACKUP, "mailcraft")),
+    ("Steam-Userdata", os.path.join(NC_BACKUP, "steam")),
+    ("Obsidian-Vault", os.path.join(NC_BACKUP, "obsidian-vault")),
+    ("Flatpak-Daten", os.path.join(NC_BACKUP, "flatpak-data")),
+    ("Dokumente", os.path.join(NC_BACKUP, "dokumente")),
+    ("App-Configs", os.path.join(NC_BACKUP, "config")),
+    ("Kicoding (Sicherheitskopie)", os.path.join(NC_BACKUP, "kicoding")),
 ]
 
 RSYNC_PROGRESS_RE = re.compile(

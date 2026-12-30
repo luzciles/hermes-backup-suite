@@ -1,20 +1,20 @@
 #!/bin/bash
 # Werkbank + Amethyst -> Nextcloud-Sync (stuendlich, systemd-User-Timer)
 #   ~/Werkbank liegt seit 29.12.2026 DIREKT im Nextcloud-Sync-Ordner
-#   (~/Nextcloud Luzcile/Werkbank, ~/Werkbank ist ein Symlink) und wird
+#   (~/Nextcloud Luzcile/Backup suite/Werkbank, ~/Werkbank ist ein Symlink) und wird
 #   vom Nextcloud-Client selbst synchronisiert — hier nicht mehr noetig.
 #   1) Amethyst-Metadaten (Config + Share + Flatpak-Daten, ohne Cache)
-#      -> ~/Nextcloud Luzcile/amethyst/
-#   2) ~/Games/Amethyst (189 GB, ohne downloads/-Archive) -> ~/Nextcloud Luzcile/amethyst/games/
-#   3) Prism Launcher (Instanzen) -> ~/Nextcloud Luzcile/prism-launcher/
-#   4) Mailcraft (Konto-Dateien) -> ~/Nextcloud Luzcile/mailcraft/
-#   5) Steam-Userdata (ohne --delete) -> ~/Nextcloud Luzcile/steam/
-#   6) Obsidian-Vault -> ~/Nextcloud Luzcile/obsidian-vault/
-#   7) Flatpak-Daten aller Apps (ohne cache/) -> ~/Nextcloud Luzcile/flatpak-data/
-#   8) ~/Dokumente (ohne MailCraft Files, eigenes Ziel) -> ~/Nextcloud Luzcile/dokumente/
-#   9) ~/.config (ohne Cache, ohne --delete) -> ~/Nextcloud Luzcile/config/
+#      -> ~/Nextcloud Luzcile/Backup suite/amethyst/
+#   2) ~/Games/Amethyst (189 GB, ohne downloads/-Archive) -> ~/Nextcloud Luzcile/Backup suite/amethyst/games/
+#   3) Prism Launcher (Instanzen) -> ~/Nextcloud Luzcile/Backup suite/prism-launcher/
+#   4) Mailcraft (Konto-Dateien) -> ~/Nextcloud Luzcile/Backup suite/mailcraft/
+#   5) Steam-Userdata (ohne --delete) -> ~/Nextcloud Luzcile/Backup suite/steam/
+#   6) Obsidian-Vault -> ~/Nextcloud Luzcile/Backup suite/obsidian-vault/
+#   7) Flatpak-Daten aller Apps (ohne cache/) -> ~/Nextcloud Luzcile/Backup suite/flatpak-data/
+#   8) ~/Dokumente (ohne MailCraft Files, eigenes Ziel) -> ~/Nextcloud Luzcile/Backup suite/dokumente/
+#   9) ~/.config (ohne Cache, ohne --delete) -> ~/Nextcloud Luzcile/Backup suite/config/
 #  10) Persönliche Ordner: Schreibtisch, Downloads, Musik, Bilder, Videos
-#     -> ~/Nextcloud Luzcile/{desktop,downloads,musik,bilder,videos}/
+#     -> ~/Nextcloud Luzcile/Backup suite/{desktop,downloads,musik,bilder,videos}/
 #     (Nextcloud Zam ist ein eigener Nextcloud-Client-Ordner — synchronisiert
 #     sich selbst; Persönlicher Ordner existiert nicht.)
 # Inkrementell via rsync; --delete nur mit Plausibilitaets-Guard.
@@ -23,6 +23,7 @@
 set -euo pipefail
 
 NC="$HOME/Nextcloud Luzcile"
+NCS="$NC/Backup suite"
 LOG="$HOME/.werkbank-sync.log"
 STATUS="$HOME/.werkbank-sync-status.json"
 START_EPOCH=$(date +%s)
@@ -125,92 +126,92 @@ sync_block() {
 COUNT=$(find "$HOME/Werkbank/kicoding/projekte Hermes AGent" -maxdepth 1 -mindepth 1 2>/dev/null | wc -l)
 [ "$COUNT" -ge 10 ] || fail "Quelle wirkt leer ($COUNT Eintraege), Abbruch"
 
-mkdir -p "$NC/amethyst/config" "$NC/amethyst/share" "$NC/amethyst/flatpak-data"
-sync_block "amethyst-config" "Amethyst-Config" --delete "$HOME/.config/AmethystModManager/" "$NC/amethyst/config/"
-sync_block "amethyst-share" "Amethyst-Share" --delete "$HOME/.local/share/AmethystModManager/" "$NC/amethyst/share/"
+mkdir -p "$NCS/amethyst/config" "$NCS/amethyst/share" "$NCS/amethyst/flatpak-data"
+sync_block "amethyst-config" "Amethyst-Config" --delete "$HOME/.config/AmethystModManager/" "$NCS/amethyst/config/"
+sync_block "amethyst-share" "Amethyst-Share" --delete "$HOME/.local/share/AmethystModManager/" "$NCS/amethyst/share/"
 sync_block "amethyst-flatpak" "Amethyst-Flatpak-Daten" --delete --exclude 'cache/' \
-    "$HOME/.var/app/io.github.Amethyst.ModManager/data/" "$NC/amethyst/flatpak-data/"
+    "$HOME/.var/app/io.github.Amethyst.ModManager/data/" "$NCS/amethyst/flatpak-data/"
 
-mkdir -p "$NC/amethyst/games"
-sync_block "games" "Games" --delete "$HOME/Games/Amethyst/" "$NC/amethyst/games/"
+mkdir -p "$NCS/amethyst/games"
+sync_block "games" "Games" --delete "$HOME/Games/Amethyst/" "$NCS/amethyst/games/"
 
 if [ -d "$HOME/.var/app/org.prismlauncher.PrismLauncher/data" ]; then
-    mkdir -p "$NC/prism-launcher/data"
+    mkdir -p "$NCS/prism-launcher/data"
     sync_block "prism" "Prism-Launcher" --delete \
-        "$HOME/.var/app/org.prismlauncher.PrismLauncher/data/" "$NC/prism-launcher/data/"
+        "$HOME/.var/app/org.prismlauncher.PrismLauncher/data/" "$NCS/prism-launcher/data/"
 fi
 
 if [ -d "$HOME/Dokumente/MailCraft Files" ]; then
-    mkdir -p "$NC/mailcraft/files"
+    mkdir -p "$NCS/mailcraft/files"
     sync_block "mailcraft-files" "Mailcraft-Dateien" --delete \
-        "$HOME/Dokumente/MailCraft Files/" "$NC/mailcraft/files/"
+        "$HOME/Dokumente/MailCraft Files/" "$NCS/mailcraft/files/"
 fi
 
 if [ -d "$HOME/.local/share/mailcraft" ]; then
-    mkdir -p "$NC/mailcraft/share"
+    mkdir -p "$NCS/mailcraft/share"
     sync_block "mailcraft-share" "Mailcraft-Share" --delete \
-        "$HOME/.local/share/mailcraft/" "$NC/mailcraft/share/"
+        "$HOME/.local/share/mailcraft/" "$NCS/mailcraft/share/"
 fi
 
 if [ -d "$HOME/.local/share/Steam/userdata" ]; then
-    mkdir -p "$NC/steam/userdata"
-    sync_block "steam" "Steam-Userdata" "$HOME/.local/share/Steam/userdata/" "$NC/steam/userdata/"
+    mkdir -p "$NCS/steam/userdata"
+    sync_block "steam" "Steam-Userdata" "$HOME/.local/share/Steam/userdata/" "$NCS/steam/userdata/"
 fi
 
 if [ -d "$HOME/Dokumente/obsidian/Torbens-Vault" ]; then
-    mkdir -p "$NC/obsidian-vault"
+    mkdir -p "$NCS/obsidian-vault"
     sync_block "obsidian-vault" "Obsidian-Vault" --delete \
-        "$HOME/Dokumente/obsidian/Torbens-Vault/" "$NC/obsidian-vault/"
+        "$HOME/Dokumente/obsidian/Torbens-Vault/" "$NCS/obsidian-vault/"
 fi
 
 if [ -d "$HOME/.var/app" ]; then
-    mkdir -p "$NC/flatpak-data"
+    mkdir -p "$NCS/flatpak-data"
     sync_block "flatpak-data" "Flatpak-Daten" --delete --exclude '*/cache/' \
         --exclude 'org.prismlauncher.PrismLauncher/' \
         --exclude 'io.github.Amethyst.ModManager/' \
-        "$HOME/.var/app/" "$NC/flatpak-data/"
+        "$HOME/.var/app/" "$NCS/flatpak-data/"
 fi
 
 if [ -d "$HOME/Dokumente" ] && [ -n "$(ls -A "$HOME/Dokumente" 2>/dev/null)" ]; then
-    mkdir -p "$NC/dokumente"
+    mkdir -p "$NCS/dokumente"
     sync_block "dokumente" "Dokumente" --delete --exclude 'MailCraft Files/' \
-        "$HOME/Dokumente/" "$NC/dokumente/"
+        "$HOME/Dokumente/" "$NCS/dokumente/"
 fi
 
 if [ -d "$HOME/.config" ]; then
-    mkdir -p "$NC/config"
+    mkdir -p "$NCS/config"
     sync_block "config" "Config" --exclude '*/cache/' --exclude '*/Cache/' --exclude '*/Code Cache/' \
-        --exclude 'AmethystModManager/' "$HOME/.config/" "$NC/config/"
+        --exclude 'AmethystModManager/' "$HOME/.config/" "$NCS/config/"
 fi
 
 if [ -d "$HOME/AppImages" ] && [ -n "$(ls -A "$HOME/AppImages" 2>/dev/null)" ]; then
-    mkdir -p "$NC/appimages"
-    sync_block "appimages" "AppImages" --delete "$HOME/AppImages/" "$NC/appimages/"
+    mkdir -p "$NCS/appimages"
+    sync_block "appimages" "AppImages" --delete "$HOME/AppImages/" "$NCS/appimages/"
 fi
 
 if [ -d "$HOME/Schreibtisch" ]; then
-    mkdir -p "$NC/desktop"
-    sync_block "desktop" "Schreibtisch" --delete "$HOME/Schreibtisch/" "$NC/desktop/"
+    mkdir -p "$NCS/desktop"
+    sync_block "desktop" "Schreibtisch" --delete "$HOME/Schreibtisch/" "$NCS/desktop/"
 fi
 
 if [ -d "$HOME/Downloads" ]; then
-    mkdir -p "$NC/downloads"
-    sync_block "downloads" "Downloads" --delete "$HOME/Downloads/" "$NC/downloads/"
+    mkdir -p "$NCS/downloads"
+    sync_block "downloads" "Downloads" --delete "$HOME/Downloads/" "$NCS/downloads/"
 fi
 
 if [ -d "$HOME/Musik" ]; then
-    mkdir -p "$NC/musik"
-    sync_block "musik" "Musik" --delete "$HOME/Musik/" "$NC/musik/"
+    mkdir -p "$NCS/musik"
+    sync_block "musik" "Musik" --delete "$HOME/Musik/" "$NCS/musik/"
 fi
 
 if [ -d "$HOME/Bilder" ]; then
-    mkdir -p "$NC/bilder"
-    sync_block "bilder" "Bilder" --delete "$HOME/Bilder/" "$NC/bilder/"
+    mkdir -p "$NCS/bilder"
+    sync_block "bilder" "Bilder" --delete "$HOME/Bilder/" "$NCS/bilder/"
 fi
 
 if [ -d "$HOME/Videos" ]; then
-    mkdir -p "$NC/videos"
-    sync_block "videos" "Videos" --delete "$HOME/Videos/" "$NC/videos/"
+    mkdir -p "$NCS/videos"
+    sync_block "videos" "Videos" --delete "$HOME/Videos/" "$NCS/videos/"
 fi
 
 if [ "$SKIPPED" -gt 0 ]; then

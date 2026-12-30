@@ -1,6 +1,6 @@
 #!/bin/bash
 # Kicoding-Projekte -> Nextcloud-Sicherheitskopie (stuendlich, systemd-User-Timer)
-#   ~/Werkbank/kicoding -> ~/Nextcloud Luzcile/kicoding (zweite Kopie der
+#   ~/Werkbank/kicoding -> ~/Nextcloud Luzcile/Backup suite/kicoding (zweite Kopie der
 #   ICM-Projekte; ~/Werkbank selbst liegt im Nextcloud-Client-Ordner und wird
 #   von diesem live synchronisiert — diese Kopie ueberlebt Loeschungen dort).
 # Inkrementell via rsync; --delete nur mit Plausibilitaets-Guard.
@@ -10,7 +10,7 @@ set -euo pipefail
 
 SRC="$HOME/Werkbank/kicoding"
 NC="$HOME/Nextcloud Luzcile"
-DEST="$NC/kicoding"
+DEST="$NC/Backup suite/kicoding"
 LOG="$HOME/.kicoding-sync.log"
 STATUS="$HOME/.kicoding-sync-status.json"
 START_EPOCH=$(date +%s)

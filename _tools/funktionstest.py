@@ -113,14 +113,16 @@ def snapshot():
     for root, dirs, files in os.walk(home_hermes):
         rel = os.path.relpath(root, home_hermes)
         parts = [] if rel == "." else rel.split(os.sep)
-        # TencentDB-L0 (conversations/) wächst laufend durch Capture.
-        if parts and parts[0] == "tencentdb" and "conversations" in parts:
+        # TencentDB-L0 (conversations/) und Memory-Generation-Logs
+        # wachsen laufend durch Capture/Extraktion.
+        if parts and parts[0] == "tencentdb" and (
+                "conversations" in parts or "memory-generation-logs" in parts):
             dirs[:] = []
             continue
         dirs[:] = [d for d in dirs if d not in churn_dirs]
         count += sum(1 for f in files
                      if f not in churn_files
-                     and not f.endswith(("-shm", "-wal", "-journal")))
+                     and not f.endswith(("-shm", "-wal", "-journal", ".lock")))
     snap["hermes_file_count"] = count if os.path.isdir(home_hermes) else -1
     return snap
 

@@ -25,7 +25,7 @@ set -euo pipefail
 # Hermes-Verzeichnisse -> 'hermes: Kommando nicht gefunden' (Boot-Race, Log 06.12.-14.12.)
 export PATH="/home/luzcile/.hermes/hermes-agent/venv/bin:/home/luzcile/.local/bin:$PATH"
 
-BACKUP_DIR="/home/luzcile/Nextcloud Luzcile/hermes"
+BACKUP_DIR="/home/luzcile/Nextcloud Luzcile/Backup suite/hermes"
 MAX_BACKUPS=14
 STATUS_FILE="$HOME/.hermes-backup-status.json"
 TIMESTAMP=$(date +"%d.%m.%Y_%H:%M")
