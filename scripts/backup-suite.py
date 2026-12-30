@@ -3570,7 +3570,7 @@ def pc_programme_html():
   <span class="icon">{group_title.split()[0]}</span><span class="tname">{html.escape(group_title)}</span>
   <span class="tmeta">{html.escape(group_desc)} · {len(APPIMAGE_PROGRAMS)} Programme</span>
 </div>
-<div class="tchildren" hidden>
+<div class="tchildren">
 {rows}
 </div>"""
             continue
@@ -3648,17 +3648,10 @@ def pc_programme_html():
   <span class="icon">{group_title.split()[0]}</span><span class="tname">{html.escape(group_title)}</span>
   <span class="tmeta">{html.escape(group_desc)} · {len(members)} Programme</span>
 </div>
-<div class="tchildren" hidden>
+<div class="tchildren">
 {rows}
 </div>"""
-    return f"""<div class="tnode" style="padding-left:0">
-  <button class="chev" onclick="toggleChildren(this)">▸</button>
-  <span class="icon">🧩</span><span class="tname">Programme</span>
-  <span class="tmeta">sortiert nach Installationsart — immer neueste Version aus dem Internet</span>
-</div>
-<div class="tchildren" hidden>
-{prog_html}
-</div>"""
+    return prog_html
 
 
 def pc_daten_html():
@@ -3741,14 +3734,7 @@ def pc_daten_html():
                            was="Die zweite Platte mit einer Zweitkopie aller Backup-ZIPs.",
                            macht="Stellt die ZIPs wieder her, falls die erste Platte ausfällt.",
                            beinhaltet="Zweitkopie aller hermes-*.zip.")
-    return f"""<div class="tnode" style="padding-left:0">
-  <button class="chev" onclick="toggleChildren(this)">▸</button>
-  <span class="icon">📁</span><span class="tname">Daten</span>
-  <span class="tmeta">Festplatten → Luzcile → Ordner, wie im Dateimanager</span>
-</div>
-<div class="tchildren" hidden>
-{daten}
-</div>"""
+    return daten
 
 
 def pc_tree_html():
@@ -3756,8 +3742,22 @@ def pc_tree_html():
     return (f"""<details class="section" open>
   <summary>🖥️ PC — {html.escape(PC_NAME)} <span class="meta">— Programme frisch installieren, nur Nutzerdaten wiederherstellen</span></summary>
   {explain_box('programme')}
+  <div class="tnode" style="padding-left:0">
+    <button class="chev" onclick="toggleChildren(this)">▸</button>
+    <span class="icon">🧩</span><span class="tname">Programme</span>
+    <span class="tmeta">sortiert nach Installationsart — immer neueste Version aus dem Internet</span>
+  </div>
+  <div class="tchildren" hidden>
 {pc_programme_html()}
+  </div>
+  <div class="tnode" style="padding-left:0">
+    <button class="chev" onclick="toggleChildren(this)">▸</button>
+    <span class="icon">📁</span><span class="tname">Daten</span>
+    <span class="tmeta">Festplatten → Luzcile → Ordner, wie im Dateimanager</span>
+  </div>
+  <div class="tchildren" hidden>
 {pc_daten_html()}
+  </div>
 </details>""")
 
 
@@ -3929,8 +3929,12 @@ def render_html():
     return PAGE_TEMPLATE.format(
         now=now, port=PORT,
         view_overview=overview_html(),
-        view_programme=pc_programme_html(),
-        view_daten=pc_daten_html(),
+        view_programme=(f'<h2 class="view-title">🧩 Programme — PC {html.escape(PC_NAME)}</h2>'
+                        '<p class="view-sub">Sortiert nach Installationsart — immer neueste Version aus dem Internet. Klicke auf ein Programm für das Menü oben.</p>'
+                        + pc_programme_html()),
+        view_daten=(f'<h2 class="view-title">📁 Daten — PC {html.escape(PC_NAME)}</h2>'
+                    '<p class="view-sub">Ordner wie im Dateimanager — mit Datei-Listen zum Einzel-Restore.</p>'
+                    + pc_daten_html()),
         view_backups="\n".join(quellen),
         view_verlauf=verlauf_html(),
         zip_categories=json.dumps(ZIP_CATEGORIES, ensure_ascii=False),
