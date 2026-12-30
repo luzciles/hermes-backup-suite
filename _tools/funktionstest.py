@@ -59,7 +59,7 @@ def wait_job(timeout=300):
     return {"done": None, "ok": False, "lines": ["TIMEOUT"]}
 
 
-def api_test(name, path, payload):
+def api_test(name, path, payload, expect_fail=False):
     try:
         resp = post(path, payload)
         if isinstance(resp, dict) and resp.get("error"):
@@ -69,7 +69,10 @@ def api_test(name, path, payload):
         record(name, False, f"POST-Fehler: {e}")
         return
     st = wait_job()
-    record(name, bool(st.get("ok")), f"Job ok={st.get('ok')}")
+    if expect_fail:
+        record(name, not st.get("ok"), f"Manuell erwartet, Job ok={st.get('ok')}")
+    else:
+        record(name, bool(st.get("ok")), f"Job ok={st.get('ok')}")
 
 
 def snapshot():
@@ -125,12 +128,15 @@ def main():
         + [f"flatpak-{a['id']}" for a in m.installed_flatpaks()] \
         + [f"dnf-{a['pkg']}" for a in m.dnf_apps()]
     for key in prog_keys:
+        # Unsloth ist manuell by design (kein GitHub-Release, Stufe 27):
+        # Installieren/Kombiniert melden ehrlich ok=False — kein Fehler.
+        manual = key == "appimage-unsloth"
         api_test(f"Installieren {key}", "/api/install-program",
-                 {"program": key, "dry_run": True})
+                 {"program": key, "dry_run": True}, expect_fail=manual)
         api_test(f"Daten {key}", "/api/restore-program-data",
                  {"program": key, "dry_run": True})
         api_test(f"Kombiniert {key}", "/api/restore-program",
-                 {"program": key, "dry_run": True})
+                 {"program": key, "dry_run": True}, expect_fail=manual)
 
     if newest["hermes"]:
         api_test("TencentDB komplett", "/api/restore-tencentdb",

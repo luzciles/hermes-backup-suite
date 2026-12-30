@@ -1106,8 +1106,8 @@ def job_monitor_status():
         duration = None
         try:
             if start and end:
-                duration = int((datetime.strptime(end[:22], "%a %Y-%m-%d %H:%M:%S")
-                                - datetime.strptime(start[:22], "%a %Y-%m-%d %H:%M:%S")).total_seconds())
+                duration = int((datetime.strptime(end[:23], "%a %Y-%m-%d %H:%M:%S")
+                                - datetime.strptime(start[:23], "%a %Y-%m-%d %H:%M:%S")).total_seconds())
         except Exception:
             pass
         status = "läuft" if running else ("Fehler" if svc.get("ExecMainStatus") not in (None, "", "0") else "ok")
@@ -1350,7 +1350,8 @@ def restore_sync_target(t, dry_run=False):
     if not os.path.isdir(t["src"]):
         job_note(f"  FEHLER: Quelle fehlt ({t['src']}) — nichts wiederhergestellt")
         return False
-    os.makedirs(t["dst"], exist_ok=True)
+    if not dry_run:
+        os.makedirs(t["dst"], exist_ok=True)
     return run_cmd_stream(["rsync", "-a", "--progress", *t["flags"],
                            t["src"] + "/", t["dst"] + "/"], dry_run) == 0
 
@@ -1429,7 +1430,8 @@ def restore_sync_subdirs(t, subdirs, dry_run=False):
             job_note(f"  übersprungen: {sub} (Quelle fehlt)")
             continue
         job_note(f"  {sub}")
-        os.makedirs(dst, exist_ok=True)
+        if not dry_run:
+            os.makedirs(dst, exist_ok=True)
         if run_cmd_stream(["rsync", "-a", "--progress", src + "/", dst + "/"], dry_run) != 0:
             ok = False
     return ok
@@ -1644,8 +1646,13 @@ def restore_tencentdb(zip_path, dry_run=False):
     # Neueste nach Änderungszeit, nicht lexikographisch (DD.MM.YYYY-Namen).
     newest_sys = max(sys_zips, key=lambda f: os.path.getmtime(os.path.join(BACKUP_DIR, f)))
     job_note(f"TencentDB komplett: Gateway & Patches aus {newest_sys}")
-    return restore_zip_files(os.path.join(BACKUP_DIR, newest_sys), "system",
-                             ["tdai-gateway.yaml", "memorycore-local/"], dry_run)
+    if not restore_zip_files(os.path.join(BACKUP_DIR, newest_sys), "system",
+                             ["tdai-gateway.yaml", "memorycore-local/"], dry_run):
+        return False
+    # Gateway neu starten, damit die wiederhergestellte Config greift (27).
+    job_note("TencentDB komplett: tdai-Gateway neu starten")
+    return run_cmd_stream(["systemctl", "--user", "restart", "tdai-gateway.service"],
+                          dry_run) == 0
 
 
 def install_package(kind, name, dry_run=False, sudo_password=None):
@@ -2002,8 +2009,12 @@ def install_appimage(key, dry_run=False):
         return False
     job_note(f"— Frisch installieren (AppImage): {p['name']}")
     if not p.get("repo"):
-        job_note(f"  Download-Link: https://unsloth.ai/download/linux (manuell, kein GitHub-Release)")
-        return True
+        # Unsloth: kein GitHub-Release — nur manuell (27). Ehrlich melden,
+        # statt Erfolg ohne Download vorzutäuschen.
+        job_note("  MANUELL nötig: Unsloth-Studio-AppImage von https://unsloth.ai/download/linux")
+        job_note("  (Button „Linux AppImage“, x64) herunterladen, nach ~/AppImages/unsloth.appimage")
+        job_note("  legen und ausführbar machen (chmod +x).")
+        return False
     try:
         asset, tag = _github_latest_appimage(p["repo"])
     except Exception as e:
@@ -2050,6 +2061,20 @@ def restore_appimage_data(key, dry_run=False):
 
 
 # ---------- HTTP ----------
+
+def _program_name(key):
+    """Anzeigename für jeden Programm-Key — inkl. generischer
+    flatpak-*/dnf-*-Programme (27). None, wenn der Key unbekannt ist."""
+    prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key) or HERMES_PLUGINS.get(key)
+    if prog:
+        return prog["name"]
+    if key.startswith("flatpak-"):
+        fid = key[len("flatpak-"):]
+        return next((a["name"] for a in installed_flatpaks() if a["id"] == fid), fid)
+    if key.startswith("dnf-"):
+        pkg = key[len("dnf-"):]
+        return next((a["name"] for a in dnf_apps() if a["pkg"] == pkg), pkg)
+    return None
 
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, body, ctype="text/html; charset=utf-8"):
@@ -2348,31 +2373,31 @@ class Handler(BaseHTTPRequestHandler):
                             dry_run)
         elif route == "/api/restore-program":
             key = str(payload.get("program", ""))
-            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key) or HERMES_PLUGINS.get(key)
-            if not prog:
+            name = _program_name(key)
+            if not name:
                 self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
                 return
-            self._start_job("Programm-Restore", prog["name"],
+            self._start_job("Programm-Restore", name,
                             lambda d: restore_program(key, d), dry_run)
         elif route == "/api/install-program":
             key = str(payload.get("program", ""))
-            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key) or HERMES_PLUGINS.get(key)
-            if not prog:
+            name = _program_name(key)
+            if not name:
                 self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
                 return
             sudo_password = payload.get("sudo_password")
             update = bool(payload.get("update", False))
-            self._start_job("Programm frisch installieren", prog["name"],
+            self._start_job("Programm frisch installieren", name,
                             lambda d: install_program(key, d,
                                                       sudo_password if isinstance(sudo_password, str) else None,
                                                       update), dry_run)
         elif route == "/api/restore-program-data":
             key = str(payload.get("program", ""))
-            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key) or HERMES_PLUGINS.get(key)
-            if not prog:
+            name = _program_name(key)
+            if not name:
                 self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
                 return
-            self._start_job("Daten wiederherstellen", prog["name"],
+            self._start_job("Daten wiederherstellen", name,
                             lambda d: restore_program_data(key, d), dry_run)
         else:
             self._json(404, {"error": "Nicht gefunden"})
