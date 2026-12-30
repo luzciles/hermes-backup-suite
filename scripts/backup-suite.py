@@ -1851,20 +1851,108 @@ PAGE_TEMPLATE = """<!doctype html>
   .empty {{ color: #9aa0a6; padding: 8px 0; }}
   footer {{ color: #9aa0a6; font-size: 12px; margin-top: 28px;
            border-top: 1px solid #1a1a1a; padding-top: 12px; }}
+/* ---- Veeam-Style Schale (17) ---- */
+body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; }}
+.topbar {{ display: flex; align-items: center; gap: 14px; padding: 8px 14px;
+  background: #000; border-bottom: 1px solid #262626; flex-wrap: wrap; }}
+.hamb {{ background: #111; color: #D4D4D4; border: 1px solid #333; border-radius: 6px;
+  padding: 6px 10px; cursor: pointer; font-size: 16px; }}
+.hamb:hover {{ border-color: #8b5cf6; }}
+.topmeta {{ color: #888; font-size: 13px; }}
+.dryrun {{ color: #D4D4D4; font-size: 13px; cursor: pointer; }}
+#mainmenu {{ position: absolute; top: 52px; left: 10px; z-index: 50; background: #0a0a0a;
+  border: 1px solid #333; border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }}
+#mainmenu button {{ background: #111; color: #D4D4D4; border: 1px solid #333; border-radius: 6px;
+  padding: 8px 14px; cursor: pointer; text-align: left; }}
+#mainmenu button:hover {{ border-color: #8b5cf6; }}
+.ribbon {{ background: #050505; border-bottom: 1px solid #262626; padding: 0 12px 8px; }}
+.tabs {{ display: flex; gap: 4px; padding-top: 8px; }}
+.rtab {{ background: transparent; border: 1px solid transparent; border-bottom: none;
+  color: #aaa; padding: 6px 16px; cursor: pointer; border-radius: 6px 6px 0 0; font-size: 14px; }}
+.rtab.active {{ background: #111; color: #D4D4D4; border-color: #333; }}
+.ribbon-body {{ display: flex; gap: 18px; background: #111; border: 1px solid #333;
+  border-radius: 0 8px 8px 8px; padding: 8px 12px; flex-wrap: wrap; }}
+.rgroup {{ display: flex; flex-direction: column; gap: 4px; }}
+.rbtn {{ display: flex; align-items: center; gap: 8px; background: #000; color: #D4D4D4;
+  border: 1px solid #333; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 14px; }}
+.rbtn:hover {{ border-color: #8b5cf6; }}
+.ricon {{ font-size: 16px; }}
+.rlabel {{ color: #888; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }}
+.shell {{ display: flex; flex: 1; min-height: 0; }}
+.navpane {{ width: 230px; min-width: 190px; background: #000; border-right: 1px solid #262626;
+  display: flex; flex-direction: column; }}
+.navtree {{ flex: 1; padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }}
+.navnode {{ padding: 9px 12px; border-radius: 6px; color: #D4D4D4; cursor: pointer; font-size: 14px; }}
+.navnode:hover {{ background: #111; }}
+.navnode.active {{ background: #1a1030; border-left: 3px solid #8b5cf6; color: #fff; }}
+.viewbuttons {{ display: flex; gap: 6px; padding: 10px; border-top: 1px solid #262626; }}
+.vbtn {{ flex: 1; background: #111; color: #D4D4D4; border: 1px solid #333; border-radius: 6px;
+  padding: 8px 0; cursor: pointer; font-size: 15px; }}
+.vbtn.active {{ border-color: #8b5cf6; background: #1a1030; }}
+.workarea {{ flex: 1; overflow-y: auto; padding: 16px; min-width: 0; }}
+.detailpane {{ width: 320px; min-width: 260px; background: #000; border-left: 1px solid #262626;
+  padding: 16px; overflow-y: auto; }}
+.detailpane h3 {{ margin: 0 0 10px; }}
+.dp-empty {{ color: #888; font-size: 13px; }}
+.dp-title {{ font-size: 17px; font-weight: 600; margin-bottom: 6px; }}
+.dp-meta {{ color: #888; font-size: 13px; margin-bottom: 12px; }}
+.dp-sec {{ margin-bottom: 12px; }}
+.dp-sec b {{ color: #8b5cf6; }}
+.statusbar {{ display: flex; gap: 18px; align-items: center; padding: 6px 14px;
+  background: #000; border-top: 1px solid #262626; color: #888; font-size: 13px; }}
+.statusbar .spacer {{ flex: 1; }}
+.view-title {{ margin: 0 0 6px; }}
+.view-sub {{ color: #888; margin: 0 0 16px; }}
+.dashgrid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-bottom: 16px; }}
+.dashcard {{ background: #0a0a0a; border: 1px solid #262626; border-radius: 10px; padding: 14px; }}
+.dc-head {{ display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }}
+.dc-title {{ flex: 1; font-weight: 600; }}
+.dc-value {{ font-size: 20px; font-weight: 700; margin-bottom: 4px; }}
+.dc-meta {{ color: #888; font-size: 13px; margin-bottom: 10px; }}
+.quickactions {{ display: flex; gap: 10px; flex-wrap: wrap; }}
+@media (max-width: 1100px) {{ .detailpane {{ display: none; }} }}
+@media (max-width: 800px) {{ .navpane {{ width: 64px; min-width: 64px; }} .navnode {{ font-size: 0; text-align: center; }} .navnode::first-letter {{ font-size: 16px; }} }}
 </style>
 </head>
 <body>
-<header>
+<header class="topbar">
+  <button class="hamb" title="Hauptmenü" onclick="toggleMenu()">☰</button>
   <div class="brand"><span class="logo">🛡️</span><h1>Backup Suite</h1></div>
-  <div class="sub">Alle Sicherungen dieses PCs — prüfen &amp; wiederherstellen, ohne Hermes · {now}</div>
+  <div class="topmeta">PC — luzciles-fedora · {now}</div>
   <div class="chips">{chips}</div>
+  <label class="dryrun"><input type="checkbox" id="dryrun"> Trockenlauf (nur anzeigen)</label>
+  <div id="statusbar"><span id="sb-icon">🟢</span><span id="sb-text">Bereit</span><div id="sb-bar-wrap"><div id="sb-bar"></div></div><span id="sb-error"></span></div>
 </header>
 
-<div class="actions">
-  <button class="btn primary" onclick="startJob('/api/check', {{}})">🔍 Prüfen</button>
-  <button class="btn danger" onclick="startJob('/api/restore-all', {{dry_run: dryRun()}})">↺ Alles wiederherstellen</button>
-  <label><input type="checkbox" id="dryrun"> Trockenlauf (nur anzeigen)</label>
-  <div id="statusbar"><span id="sb-icon">🟢</span><span id="sb-text">Bereit</span><div id="sb-bar-wrap"><div id="sb-bar"></div></div><span id="sb-error"></span></div>
+<div id="mainmenu" hidden>
+  <button onclick="startJob('/api/check', {{}}); toggleMenu()">🔍 Prüfen</button>
+  <button onclick="startJob('/api/restore-all', {{dry_run: dryRun()}}); toggleMenu()">↺ Alles wiederherstellen</button>
+  <button onclick="switchView('verlauf'); toggleMenu()">🕘 Verlauf</button>
+</div>
+
+<div class="ribbon">
+  <div class="tabs">
+    <button class="rtab active" id="tab-home" onclick="showTab('home')">Home</button>
+    <button class="rtab" id="tab-ctx" hidden onclick="showTab('ctx')"></button>
+  </div>
+  <div class="ribbon-body" id="ribbon-home">
+    <div class="rgroup">
+      <button class="rbtn" onclick="startJob('/api/check', {{}})"><span class="ricon">🔍</span>Prüfen</button>
+      <div class="rlabel">Prüfung</div>
+    </div>
+    <div class="rgroup">
+      <button class="rbtn" onclick="startJob('/api/restore-all', {{dry_run: dryRun()}})"><span class="ricon">↺</span>Alles wiederherstellen</button>
+      <div class="rlabel">Wiederherstellung</div>
+    </div>
+    <div class="rgroup">
+      <button class="rbtn" onclick="switchView('overview')"><span class="ricon">📊</span>Übersicht</button>
+      <button class="rbtn" onclick="switchView('programme')"><span class="ricon">🧩</span>Programme</button>
+      <button class="rbtn" onclick="switchView('daten')"><span class="ricon">📁</span>Daten</button>
+      <button class="rbtn" onclick="switchView('backups')"><span class="ricon">💾</span>Backups</button>
+      <div class="rlabel">Ansichten</div>
+    </div>
+  </div>
+  <div class="ribbon-body" id="ribbon-ctx" hidden></div>
 </div>
 
 <div id="sudo-modal" hidden>
@@ -1880,28 +1968,122 @@ PAGE_TEMPLATE = """<!doctype html>
   </div>
 </div>
 
-<div id="detail" hidden></div>
+<div class="shell">
+  <nav class="navpane">
+    <div class="navtree">
+      <div class="navnode active" data-view="overview" onclick="switchView('overview')">📊 Übersicht</div>
+      <div class="navnode" data-view="programme" onclick="switchView('programme')">🧩 Programme</div>
+      <div class="navnode" data-view="daten" onclick="switchView('daten')">📁 Daten</div>
+      <div class="navnode" data-view="backups" onclick="switchView('backups')">💾 Backups</div>
+      <div class="navnode" data-view="verlauf" onclick="switchView('verlauf')">🕘 Verlauf</div>
+    </div>
+    <div class="viewbuttons">
+      <button class="vbtn active" data-view="overview" title="Übersicht" onclick="switchView('overview')">📊</button>
+      <button class="vbtn" data-view="programme" title="Programme" onclick="switchView('programme')">🧩</button>
+      <button class="vbtn" data-view="daten" title="Daten" onclick="switchView('daten')">📁</button>
+      <button class="vbtn" data-view="backups" title="Backups" onclick="switchView('backups')">💾</button>
+      <button class="vbtn" data-view="verlauf" title="Verlauf" onclick="switchView('verlauf')">🕘</button>
+    </div>
+  </nav>
 
-<section id="jobsec" hidden>
-  <h2>Job: <span id="jobtarget"></span> — <span id="jobstate">läuft…</span></h2>
-  <div id="jobprogress-wrap">
-    <div id="jobprogress"></div>
-  </div>
-  <div id="jobstatus">Wird gestartet …</div>
-  <pre id="console"></pre>
-</section>
+  <main class="workarea">
+    <div class="view" id="view-overview">{view_overview}</div>
+    <div class="view" id="view-programme" hidden>{view_programme}</div>
+    <div class="view" id="view-daten" hidden>{view_daten}</div>
+    <div class="view" id="view-backups" hidden>{view_backups}</div>
+    <div class="view" id="view-verlauf" hidden>{view_verlauf}</div>
 
-{sections}
+    <div id="detail" hidden></div>
 
-<footer>
-  Läuft nur lokal auf 127.0.0.1:{port} · Quellcode: ~/Werkbank/hermes-backup-suite/scripts/backup-suite.py ·
-  Backups: {backup_dir}
+    <section id="jobsec" hidden>
+      <h2>Job: <span id="jobtarget"></span> — <span id="jobstate">läuft…</span></h2>
+      <div id="jobprogress-wrap">
+        <div id="jobprogress"></div>
+      </div>
+      <div id="jobstatus">Wird gestartet …</div>
+      <pre id="console"></pre>
+    </section>
+  </main>
+
+  <aside class="detailpane" id="detailpane">
+    <h3>Details</h3>
+    <p class="dp-empty">Klicke auf einen Eintrag (Programm, Ordner, Backup), um hier seine Beschreibung zu sehen.</p>
+  </aside>
+</div>
+
+<footer class="statusbar">
+  <span>🖥️ PC — luzciles-fedora</span>
+  <span id="sb-foot">Bereit</span>
+  <span class="spacer"></span>
+  <span>Läuft nur lokal auf 127.0.0.1:{port}</span>
+  <span>Backups: {backup_dir}</span>
 </footer>
 
 <script>
 let timer = null;
 const $ = (id) => document.getElementById(id);
 function dryRun() {{ return $("dryrun").checked; }}
+
+// ---- Veeam-Style Schale (17) ----
+const VIEW_DESCS = {{
+  overview: ['📊 Übersicht', 'Der Stand aller Sicherungen auf einen Blick.'],
+  programme: ['🧩 Programme', 'Alle Programme nach Installationsart — frisch installieren, nur Nutzerdaten wiederherstellen.'],
+  daten: ['📁 Daten', 'Deine Ordner wie im Dateimanager — mit Datei-Listen zum Einzel-Restore.'],
+  backups: ['💾 Backups', 'Alle Backup-Versionen und Sync-Ziele — einzeln durchsuchen und wiederherstellen.'],
+  verlauf: ['🕘 Verlauf', 'Protokolle aller bisherigen Jobs.'],
+}};
+function switchView(name) {{
+  document.querySelectorAll('.view').forEach(v => v.hidden = true);
+  const el = $('view-' + name);
+  if (el) el.hidden = false;
+  document.querySelectorAll('.navnode, .vbtn').forEach(n =>
+    n.classList.toggle('active', n.dataset.view === name));
+  const d = VIEW_DESCS[name];
+  if (d) $('detailpane').innerHTML = '<h3>Details</h3><div class="dp-title">' + d[0] + '</div><p class="dp-meta">' + d[1] + '</p>';
+  showTab('home');
+}}
+function toggleMenu() {{
+  const m = $('mainmenu');
+  m.hidden = !m.hidden;
+}}
+function showTab(which) {{
+  $('tab-home').classList.toggle('active', which === 'home');
+  $('tab-ctx').classList.toggle('active', which === 'ctx');
+  $('ribbon-home').hidden = which !== 'home';
+  $('ribbon-ctx').hidden = which !== 'ctx';
+}}
+function setCtxTab(title, groupsHtml) {{
+  const t = $('tab-ctx');
+  t.textContent = title; t.hidden = false;
+  $('ribbon-ctx').innerHTML = groupsHtml;
+  showTab('ctx');
+}}
+// Klick auf eine Zeile (nicht auf Buttons) -> Detail-Pane + kontextuelles Ribbon
+document.addEventListener('click', (e) => {{
+  if (e.target.closest('button, a, input, summary, .chev, .tnode')) return;
+  const row = e.target.closest('.row');
+  if (!row) return;
+  const nameEl = row.querySelector('.fname');
+  const metaEl = row.querySelector('.fmeta');
+  const desc = row.querySelector('.desc3');
+  let html = '<h3>Details</h3>';
+  if (nameEl) html += '<div class="dp-title">' + nameEl.textContent.trim() + '</div>';
+  if (metaEl) html += '<div class="dp-meta">' + metaEl.textContent.trim() + '</div>';
+  if (desc) html += desc.innerHTML;
+  $('detailpane').innerHTML = html;
+  const oc = [...row.querySelectorAll('button')].map(b => b.getAttribute('onclick') || '').join(' ');
+  if (oc.includes('installProgram')) {{
+    const key = oc.split("installProgram('")[1].split("'")[0];
+    setCtxTab('Programm',
+      '<div class="rgroup"><button class="rbtn" onclick="installProgram(\'' + key + '\', false, false)"><span class="ricon">📥</span>Frisch installieren</button><div class="rlabel">Installation</div></div>' +
+      '<div class="rgroup"><button class="rbtn" onclick="startJob(\'/api/restore-program-data\', {{program: \'' + key + '\', dry_run: dryRun()}})"><span class="ricon">💾</span>Daten wiederherstellen</button><div class="rlabel">Daten</div></div>');
+  }} else if (oc.includes('/api/restore-sync')) {{
+    const key = oc.split("target: '")[1].split("'")[0];
+    setCtxTab('Ordner',
+      '<div class="rgroup"><button class="rbtn" onclick="startJob(\'/api/restore-sync\', {{target: \'' + key + '\', dry_run: dryRun()}})"><span class="ricon">💾</span>Daten wiederherstellen</button><div class="rlabel">Wiederherstellen</div></div>' +
+      '<div class="rgroup"><button class="rbtn" onclick="browseSync(\'' + key + '\', \'\')"><span class="ricon">📂</span>Durchsuchen</button><div class="rlabel">Inhalt</div></div>');
+  }}
+}});
 
 async function statusPoll() {{
   let j;
@@ -3188,9 +3370,8 @@ def prism_instances_html():
     return rows or '<div class="empty">Keine Instanzen gefunden.</div>'
 
 
-def pc_tree_html():
-    """PC-Baum (13c): eine Ober-Kategorie — Programme nach Installationsart,
-    Daten wie im Dateimanager (Festplatten → Luzcile → Ordner)."""
+def pc_programme_html():
+    """Programme-Teil des PC-Baums (13c): nach Installationsart sortiert."""
     prog_html = ""
     amethyst_variant = _amethyst_variant()
     for group_key, group_title, group_desc in PROGRAM_GROUPS:
@@ -3310,7 +3491,18 @@ def pc_tree_html():
 <div class="tchildren" hidden>
 {rows}
 </div>"""
+    return f"""<div class="tnode" style="padding-left:0">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">🧩</span><span class="tname">Programme</span>
+  <span class="tmeta">sortiert nach Installationsart — immer neueste Version aus dem Internet</span>
+</div>
+<div class="tchildren" hidden>
+{prog_html}
+</div>"""
 
+
+def pc_daten_html():
+    """Daten-Teil des PC-Baums (13c): wie im Dateimanager."""
     sys_zips = scan_zips("system")
     sys_zip = sys_zips[0]["name"] if sys_zips else None
     werkbank_link = os.readlink(os.path.join(HOME, "Werkbank")) if os.path.islink(os.path.join(HOME, "Werkbank")) else "—"
@@ -3389,32 +3581,108 @@ def pc_tree_html():
                            was="Die zweite Platte mit einer Zweitkopie aller Backup-ZIPs.",
                            macht="Stellt die ZIPs wieder her, falls die erste Platte ausfällt.",
                            beinhaltet="Zweitkopie aller hermes-*.zip.")
-    return f"""<details class="section" open>
+    return f"""<div class="tnode" style="padding-left:0">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">📁</span><span class="tname">Daten</span>
+  <span class="tmeta">Festplatten → Luzcile → Ordner, wie im Dateimanager</span>
+</div>
+<div class="tchildren" hidden>
+{daten}
+</div>"""
+
+
+def pc_tree_html():
+    """PC-Baum komplett (13c): Programme + Daten (Wrapper für Kompatibilität)."""
+    return (f"""<details class="section" open>
   <summary>🖥️ PC — {html.escape(PC_NAME)} <span class="meta">— Programme frisch installieren, nur Nutzerdaten wiederherstellen</span></summary>
   {explain_box('programme')}
-  <div class="tnode" style="padding-left:0">
-    <button class="chev" onclick="toggleChildren(this)">▸</button>
-    <span class="icon">🧩</span><span class="tname">Programme</span>
-    <span class="tmeta">sortiert nach Installationsart — immer neueste Version aus dem Internet</span>
+{pc_programme_html()}
+{pc_daten_html()}
+</details>""")
+
+
+def overview_html():
+    """Übersicht (17): Dashboard-Karten wie Veeams Overview — Stand aller
+    Sicherungen auf einen Blick."""
+    def card(icon, title, value, meta, ok, btn=""):
+        return f"""<div class="dashcard">
+  <div class="dc-head"><span class="icon">{icon}</span><span class="dc-title">{html.escape(title)}</span>
+    <span class="badge {'ok' if ok else 'bad'}">{'✓' if ok else '✘'}</span></div>
+  <div class="dc-value">{value}</div>
+  <div class="dc-meta">{meta}</div>
+  {btn}
+</div>"""
+    cards = ""
+    for kind, icon, title in (("hermes", "💾", "Hermes-Backup"),
+                              ("webui", "🌐", "WebUI-Backup"),
+                              ("system", "⚙️", "System-Backup")):
+        items = scan_zips(kind)
+        if items:
+            cards += card(icon, title, f"{len(items)} Versionen",
+                          f"Neueste: {html.escape(items[0]['name'])} · {items[0]['mtime'].strftime('%d.%m.%Y %H:%M')} · {human_size(items[0]['size'])}",
+                          True,
+                          f'<button class="btn small" onclick="switchView(\'backups\')">Versionen ansehen</button>')
+        else:
+            cards += card(icon, title, "keine Version", "Noch kein Backup vorhanden.", False)
+    present = sum(1 for t in SYNC_TARGETS if os.path.isdir(t["src"]))
+    cards += card("☁️", "Nextcloud-Sync", f"{present}/{len(SYNC_TARGETS)} Ziele",
+                  "Stündlich mit Änderungsprüfung", present == len(SYNC_TARGETS),
+                  '<button class="btn small" onclick="switchView(\'backups\')">Sync-Ziele ansehen</button>')
+    n_mirror = 0
+    if os.path.isdir(MIRROR_DIR):
+        n_mirror = len([f for f in os.listdir(MIRROR_DIR)
+                        if f.startswith("hermes-") and f.endswith(".zip")])
+    cards += card("💽", "Zweitkopie", f"{n_mirror} ZIPs", f"Zweite Platte: {html.escape(MIRROR_DIR)}",
+                  n_mirror > 0)
+    sync_status = load_json(SYNC_STATUS_FILE)
+    backup_status = load_json(STATUS_FILE)
+    cards += card("📊", "Letzte Läufe",
+                  f"Backup: {html.escape(str(backup_status.get('status', '—')))}",
+                  f"Sync: {html.escape(str(sync_status.get('status', '—')))} · Letzter Erfolg: {fmt_ts(sync_status.get('last_success'))}",
+                  True)
+    return f"""<h2 class="view-title">📊 Übersicht — PC {html.escape(PC_NAME)}</h2>
+  <p class="view-sub">Der Stand aller Sicherungen auf einen Blick — wie Veeams Overview-Dashboard.</p>
+  <div class="dashgrid">{cards}</div>
+  <div class="quickactions">
+    <button class="btn primary" onclick="startJob('/api/check', {{}})">🔍 Alles prüfen</button>
+    <button class="btn danger" onclick="startJob('/api/restore-all', {{dry_run: dryRun()}})">↺ Alles wiederherstellen</button>
+    <button class="btn" onclick="switchView('programme')">🧩 Programme</button>
+    <button class="btn" onclick="switchView('daten')">📁 Daten</button>
+  </div>"""
+
+
+def verlauf_html():
+    """Verlauf (17): gespeicherte Job-Protokolle aus ~/.backup-suite-logs/."""
+    logdir = os.path.join(HOME, ".backup-suite-logs")
+    rows = ""
+    if os.path.isdir(logdir):
+        files = sorted((f for f in os.listdir(logdir) if f.endswith(".log")),
+                       key=lambda f: os.path.getmtime(os.path.join(logdir, f)), reverse=True)
+        for name in files[:20]:
+            path = os.path.join(logdir, name)
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    lines = fh.read().splitlines()
+                preview = "\n".join(lines[-8:])
+            except OSError:
+                preview = ""
+            rows += f"""<div class="row">
+  <div class="row-main">
+    <span class="fname">📜 {html.escape(name)}</span>
+    <span class="fmeta">{datetime.fromtimestamp(os.path.getmtime(path)).strftime('%d.%m.%Y %H:%M')} · {len(lines)} Zeilen · {human_size(os.path.getsize(path))}</span>
   </div>
-  <div class="tchildren" hidden>
-  {prog_html}
-  </div>
-  <div class="tnode" style="padding-left:0">
-    <button class="chev" onclick="toggleChildren(this)">▸</button>
-    <span class="icon">📁</span><span class="tname">Daten</span>
-    <span class="tmeta">Festplatten → Luzcile → Ordner, wie im Dateimanager</span>
-  </div>
-  <div class="tchildren" hidden>
-  {daten}
-  </div>
-</details>"""
+</div>
+<details class="section"><summary>Protokoll ansehen</summary><pre>{html.escape(preview)}</pre></details>"""
+    if not rows:
+        rows = '<div class="empty">Noch keine Job-Protokolle vorhanden.</div>'
+    return f"""<h2 class="view-title">🕘 Verlauf</h2>
+  <p class="view-sub">Protokolle aller Wiederherstellungen und Prüfungen (gespeichert in ~/.backup-suite-logs/).</p>
+  {rows}"""
 
 
 def render_html():
     now = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
-    sections = []
-    quellen = []  # (14e): ZIP-/Sync-Sektionen werden Quellen unter dem PC-Baum
+    quellen = []  # ZIP-/Sync-Sektionen -> Backups-Ansicht (17)
 
     def zip_section(kind, title, note):
         items = scan_zips(kind)
@@ -3447,7 +3715,6 @@ def render_html():
     def restore_url(kind):
         return "/api/restore" if kind == "hermes" else "/api/restore-zip"
 
-    sections.append(pc_tree_html())
     zip_section("hermes", "💾 Hermes-Backup", "Konfiguration, Skills, Sessions, TencentDB")
     zip_section("webui", "🌐 WebUI-Backup", "hermes-webui Quellcode + Config")
     zip_section("system", "⚙️ System-Backup", "Units, Skripte, Patches, SSH, Browser, Listen")
@@ -3499,14 +3766,13 @@ def render_html():
     <span class="fmeta">Dauer des letzten Laufs: {fmt_duration(mirror.get('duration_seconds'))}</span>
   </div></div>
 </details>""")
-    sections.append(f"""<details class="section">
-  <summary>📦 Quellen <span class="meta">— woher die Daten kommen: Backup-ZIPs, Nextcloud-Sync und Zweitkopie</span></summary>
-  {explain_box('quellen')}
-  {"".join(quellen)}
-</details>""")
-
     return PAGE_TEMPLATE.format(
-        now=now, sections="\n".join(sections), port=PORT,
+        now=now, port=PORT,
+        view_overview=overview_html(),
+        view_programme=pc_programme_html(),
+        view_daten=pc_daten_html(),
+        view_backups="\n".join(quellen),
+        view_verlauf=verlauf_html(),
         zip_categories=json.dumps(ZIP_CATEGORIES, ensure_ascii=False),
         backup_dir=html.escape(BACKUP_DIR),
         chips=" ".join([
