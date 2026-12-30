@@ -121,7 +121,8 @@ def main():
                  {"category": cat["key"], "dry_run": True})
 
     prog_keys = [p["key"] for p in m.PROGRAMS] + [p["key"] for p in m.APPIMAGE_PROGRAMS] \
-        + list(m.HERMES_PLUGINS)
+        + list(m.HERMES_PLUGINS) \
+        + [f"flatpak-{a['id']}" for a in m.installed_flatpaks()]
     for key in prog_keys:
         api_test(f"Installieren {key}", "/api/install-program",
                  {"program": key, "dry_run": True})
