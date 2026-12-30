@@ -942,10 +942,76 @@ def install_package(kind, name, dry_run=False, sudo_password=None):
     return False
 
 
+def _dnf_install(packages, dry_run, sudo_password):
+    """System-Paket per dnf nachinstallieren (braucht Root)."""
+    if dry_run:
+        job_note(f"  DRY-RUN: würde ausführen: sudo -S -p '' dnf install -y {' '.join(packages)}")
+        return True
+    if not sudo_password:
+        job_note(f"  FEHLER: Root-Passwort fehlt — 'dnf install {' '.join(packages)}' nicht möglich.")
+        job_note("  Bitte manuell installieren (Root) oder Passwort-Dialog nutzen.")
+        return False
+    return run_cmd_stream(["sudo", "-S", "-p", "", "dnf", "install", "-y"] + packages,
+                          dry_run, stdin_data=sudo_password) == 0
+
+
+def ensure_python_pip(dry_run=False, sudo_password=None):
+    """Abhängigkeit: python3 + pip (pip gehört zu Python — wird geprüft und ggf. installiert)."""
+    if not _cmd_ok(["python3", "--version"]):
+        job_note("  Abhängigkeit: python3 fehlt — installiere …")
+        return _dnf_install(["python3"], dry_run, sudo_password)
+    if _cmd_ok(["python3", "-m", "pip", "--version"]):
+        job_note("  Abhängigkeit: python3 + pip ✓")
+        return True
+    job_note("  Abhängigkeit: pip fehlt — installiere (ensurepip, ohne Root) …")
+    if run_cmd_stream(["python3", "-m", "ensurepip", "--default-pip", "--user"], dry_run) == 0:
+        return _cmd_ok(["python3", "-m", "pip", "--version"]) or dry_run
+    job_note("  ensurepip ohne Root fehlgeschlagen — versuche dnf (Root) …")
+    return _dnf_install(["python3-pip"], dry_run, sudo_password)
+
+
+def ensure_venv(dry_run=False, sudo_password=None):
+    """Abhängigkeit: venv-Modul (python3-venv) für virtuelle Umgebungen."""
+    if _cmd_ok(["python3", "-c", "import venv, ensurepip"]):
+        job_note("  Abhängigkeit: venv-Modul ✓")
+        return True
+    job_note("  Abhängigkeit: venv-Modul fehlt — installiere python3-venv …")
+    return _dnf_install(["python3-venv"], dry_run, sudo_password)
+
+
+def ensure_git(dry_run=False, sudo_password=None):
+    if _cmd_ok(["git", "--version"]):
+        job_note("  Abhängigkeit: git ✓")
+        return True
+    job_note("  Abhängigkeit: git fehlt — installiere …")
+    return _dnf_install(["git"], dry_run, sudo_password)
+
+
+def ensure_docker(dry_run=False, sudo_password=None):
+    if _cmd_ok(["docker", "--version"]):
+        job_note("  Abhängigkeit: docker ✓")
+        return True
+    job_note("  Abhängigkeit: docker fehlt — installiere …")
+    if not _dnf_install(["docker"], dry_run, sudo_password):
+        return False
+    job_note("  Hinweis: Docker-Daemon danach noch aktivieren (systemctl enable --now docker).")
+    return True
+
+
+def ensure_flatpak(dry_run=False, sudo_password=None):
+    if _cmd_ok(["flatpak", "--version"]):
+        job_note("  Abhängigkeit: flatpak ✓")
+        return True
+    job_note("  Abhängigkeit: flatpak fehlt — installiere …")
+    return _dnf_install(["flatpak"], dry_run, sudo_password)
+
+
 def install_program(key, dry_run=False, sudo_password=None, update=False):
     """Programm FRISCH aus dem Internet installieren (13b). Keine alten Pakete."""
     job_note(f"— Frisch installieren: {key}")
     if key == "hermes":
+        if not ensure_python_pip(dry_run, sudo_password):
+            return False
         installed = bool(shutil.which("hermes"))
         if installed and not update:
             job_note("  Hermes ist installiert — keine Installation nötig (Update nur per Schalter).")
@@ -962,12 +1028,16 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
         job_note("  Desktop-App nachziehen…")
         return run_cmd_stream(["hermes", "desktop", "--build-only"], dry_run) == 0
     if key == "ktquant":
+        if not ensure_docker(dry_run, sudo_password):
+            return False
         if _cmd_ok(["docker", "image", "inspect", "stilldeadcode/radiance:2.13.0"]):
             job_note("  Docker-Image 2.13.0 vorhanden — nichts zu tun.")
             return True
         job_note("  Ziehe stilldeadcode/radiance:2.13.0 (neueste bekannte Version)…")
         return run_cmd_stream(["docker", "pull", "stilldeadcode/radiance:2.13.0"], dry_run) == 0
     if key == "corespread":
+        if not (ensure_python_pip(dry_run, sudo_password) and ensure_venv(dry_run, sudo_password)):
+            return False
         venv = os.path.join(HOME, ".local", "share", "corespread")
         if not os.path.isdir(venv):
             if run_cmd_stream(["python3", "-m", "venv", venv], dry_run) != 0:
@@ -978,6 +1048,9 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
         return run_cmd_stream([os.path.join(venv, "bin", "pip"), "install", CORESPREAD_DIR],
                               dry_run) == 0
     if key == "chatterbox":
+        if not (ensure_python_pip(dry_run, sudo_password) and ensure_venv(dry_run, sudo_password)
+                and ensure_git(dry_run, sudo_password)):
+            return False
         base = os.path.join(HOME, "Werkbank", "chatterbox-tts")
         repo = os.path.join(base, "server-repo")
         if not os.path.isdir(repo):
@@ -995,6 +1068,8 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
         job_note("  Keine requirements.txt — nur Clone + venv angelegt")
         return True
     if key == "esphome":
+        if not (ensure_python_pip(dry_run, sudo_password) and ensure_venv(dry_run, sudo_password)):
+            return False
         venv = os.path.join(HOME, ".local", "share", "esphome-venv")
         if not os.path.isdir(venv):
             if run_cmd_stream(["python3", "-m", "venv", venv], dry_run) != 0:
@@ -1002,8 +1077,12 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
         return run_cmd_stream([os.path.join(venv, "bin", "pip"), "install", "esphome"],
                               dry_run) == 0
     if key == "camofox":
+        if not ensure_python_pip(dry_run, sudo_password):
+            return False
         return run_cmd_stream(["python3", "-m", "pip", "install", "camoufox"], dry_run) == 0
     if key in ("amethyst", "prism", "obsidian"):
+        if not ensure_flatpak(dry_run, sudo_password):
+            return False
         flatpak_id = {"amethyst": "io.github.Amethyst.ModManager",
                       "prism": "org.prismlauncher.PrismLauncher",
                       "obsidian": "md.obsidian.Obsidian"}[key]
