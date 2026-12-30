@@ -908,33 +908,34 @@ def entry_params(key):
                 "install_type": "Sync-Ziel (Nextcloud)",
                 "data_path": t["dst"], "backup_dest": t["src"],
                 "schedule": "Stündlich mit Änderungsprüfung"}
-    if key in PROGRAM_BY_KEY:
+    kind, value = classify_key(key)
+    if kind == "program":
         p = PROGRAM_BY_KEY[key]
         return {**base, "name": p["name"], "kind": "Programm",
                 "install_type": p.get("install_type", "andere"),
                 "data_path": p.get("data", "—"),
                 "backup_dest": "Nextcloud-Sync / System-Backup",
                 "schedule": "Stündlich mit Änderungsprüfung"}
-    if key in APPIMAGE_BY_KEY:
+    if kind == "appimage":
         p = APPIMAGE_BY_KEY[key]
         return {**base, "name": p["name"], "kind": "Programm",
                 "install_type": "appimage", "data_path": os.path.join(HOME, "AppImages"),
                 "backup_dest": os.path.join(NC_BACKUP, "appimages"),
                 "schedule": "Stündlich mit Änderungsprüfung"}
-    if key in HERMES_PLUGINS:
+    if kind == "plugin":
         return {**base, "name": HERMES_PLUGINS[key]["name"], "kind": "Hermes-Plugin",
                 "install_type": "hermes-plugin", "data_path": os.path.join(HOME, ".hermes"),
                 "backup_dest": "Hermes-Backup (ZIP)",
                 "schedule": "Stündlich mit Änderungsprüfung"}
-    if key.startswith("flatpak-"):
-        fid = key[len("flatpak-"):]
+    if kind == "flatpak":
+        fid = value
         name = next((a["name"] for a in installed_flatpaks() if a["id"] == fid), fid)
         return {**base, "name": name, "kind": "Programm", "install_type": "flatpak",
                 "data_path": os.path.join(HOME, ".var", "app", fid),
                 "backup_dest": os.path.join(NC_BACKUP, "flatpak-data", fid),
                 "schedule": "Stündlich mit Änderungsprüfung"}
-    if key.startswith("dnf-"):
-        pkg = key[len("dnf-"):]
+    if kind == "dnf":
+        pkg = value
         name = next((a["name"] for a in dnf_apps() if a["pkg"] == pkg), pkg)
         return {**base, "name": name, "kind": "Programm", "install_type": "dnf",
                 "data_path": os.path.join(HOME, ".config", pkg),
@@ -1092,7 +1093,11 @@ def save_timer(key, cfg):
         subprocess.run(["systemctl", "--user", "restart", entry["timer"]], timeout=30)
         st = _sysctl_show(entry["timer"], ["ActiveState", "NextElapseUSecRealtime"])
         if st.get("ActiveState") != "active":
-            return False, "Timer wurde nicht aktiviert — prüfe systemctl --user status " + entry["timer"]
+            # Unit ist geschrieben und der Timer neu gestartet (30) —
+            # kein Fehler melden, sondern als Warnung durchreichen.
+            return True, ("Gespeichert (Unit geschrieben, Timer neu gestartet), "
+                          "aber Timer ist nicht aktiv — prüfe systemctl --user status "
+                          + entry["timer"])
         return True, f"Gespeichert. Nächster Lauf: {_fmt_sysd_time(st.get('NextElapseUSecRealtime', ''))}"
     except OSError as e:
         return False, str(e)
@@ -1375,7 +1380,11 @@ def restore_flatpak_app(app, dry_run=False):
     except Exception:
         installed = None
     if installed is not None and app not in installed:
-        job_note(f"  skip: {app} (Flatpak nicht installiert)")
+        # Vorbedingung (30): App muss erst installiert werden
+        # (restore_program installiert + stellt Daten wieder her).
+        # Übersprung wird geloggt und in der Zusammenfassung
+        # von restore_flatpak_data ausgewiesen — kein Fehler.
+        job_note(f"  skip: {app} (Flatpak nicht installiert) — erst installieren")
         return True
     local = os.path.join(HOME, ".var", "app", app)
     if os.path.isdir(local) and os.listdir(local):
@@ -1392,9 +1401,13 @@ def restore_flatpak_data(dry_run=False):
         job_note("  übersprungen: Flatpak-Kopie fehlt")
         return True
     ok = True
-    for app in sorted(os.listdir(src)):
-        if os.path.isdir(os.path.join(src, app)) and not restore_flatpak_app(app, dry_run):
+    apps = sorted(d for d in os.listdir(src) if os.path.isdir(os.path.join(src, d)))
+    for app in apps:
+        if not restore_flatpak_app(app, dry_run):
             ok = False
+    if apps:
+        job_note(f"  Flatpak-Daten: {len(apps)} Apps geprüft "
+                 f"(Übersprünge im Log — nicht installiert / lokale Daten vorhanden)")
     return ok
 
 
@@ -1570,7 +1583,15 @@ def restore_zip_files(path, kind, selected, dry_run=False):
         if run_cmd_stream(["unzip", "-o", path, "-d", stage, *checked],
                           dry_run) != 0:
             return False
-        return copy_selected(stage, kind, checked, dry_run)
+        ok = copy_selected(stage, kind, checked, dry_run)
+        if ok and kind == "hermes" and not dry_run and "config.yaml" in checked:
+            # config.yaml ersetzt: Gateway neu starten, damit die neue
+            # Config greift (30) — sonst läuft der Gateway mit alter
+            # Config weiter.
+            job_note("config.yaml wiederhergestellt — tdai-Gateway neu starten")
+            run_cmd_stream(["systemctl", "--user", "restart", "tdai-gateway.service"],
+                           dry_run)
+        return ok
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 
@@ -1643,8 +1664,9 @@ def restore_tencentdb(zip_path, dry_run=False):
     except OSError:
         sys_zips = []
     if not sys_zips:
-        job_note("Kein System-Backup gefunden — Gateway & Patches übersprungen")
-        return True
+        # Ehrlich (30): Gateway & Patches fehlen — Restore unvollständig.
+        job_note("Kein System-Backup gefunden — Gateway & Patches übersprungen (unvollständig)")
+        return False
     # Neueste nach Änderungszeit, nicht lexikographisch (DD.MM.YYYY-Namen).
     newest_sys = max(sys_zips, key=lambda f: os.path.getmtime(os.path.join(BACKUP_DIR, f)))
     job_note(f"TencentDB komplett: Gateway & Patches aus {newest_sys}")
@@ -1819,10 +1841,30 @@ def register_ktquant_provider(dry_run=False):
     return True
 
 
+def _docker_hub_latest_tag(repo):
+    """Höchste SemVer-Tag eines Docker-Hub-Repos (30). None bei Fehler."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(
+            f"https://hub.docker.com/v2/repositories/{repo}/tags?page_size=100",
+            headers={"User-Agent": "backup-suite", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.load(r)
+    except Exception:
+        return None
+    versions = []
+    for t in data.get("results", []):
+        parts = t.get("name", "").split(".")
+        if len(parts) == 3 and all(p.isdigit() for p in parts):
+            versions.append((tuple(int(p) for p in parts), t["name"]))
+    return max(versions)[1] if versions else None
+
+
 def install_program(key, dry_run=False, sudo_password=None, update=False):
     """Programm FRISCH aus dem Internet installieren (13b). Keine alten Pakete."""
-    if key in APPIMAGE_BY_KEY:
-        return install_appimage(key, dry_run)
+    kind, value = classify_key(key)
+    if kind == "appimage":
+        return install_appimage(value, dry_run)
     job_note(f"— Frisch installieren: {key}")
     if key == "hermes":
         return _install_hermes(dry_run, sudo_password, update)
@@ -1836,11 +1878,15 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
             return False
         if not ensure_docker(dry_run, sudo_password):
             return False
-        if _cmd_ok(["docker", "image", "inspect", "stilldeadcode/radiance:2.13.0"]):
-            job_note("  Docker-Image 2.13.0 vorhanden — nichts zu tun.")
+        # Immer neueste Version (30): Tag per Docker-Hub-API auflösen,
+        # Fallback auf 2.13.0, wenn die API nicht erreichbar ist.
+        latest = _docker_hub_latest_tag("stilldeadcode/radiance") or "2.13.0"
+        image = f"stilldeadcode/radiance:{latest}"
+        if _cmd_ok(["docker", "image", "inspect", image]):
+            job_note(f"  Docker-Image {latest} vorhanden — nichts zu tun.")
             return True
-        job_note("  Ziehe stilldeadcode/radiance:2.13.0 (neueste bekannte Version)…")
-        return run_cmd_stream(["docker", "pull", "stilldeadcode/radiance:2.13.0"], dry_run) == 0
+        job_note(f"  Ziehe {image} (neueste Version)…")
+        return run_cmd_stream(["docker", "pull", image], dry_run) == 0
     if key == "corespread":
         if not (ensure_python_pip(dry_run, sudo_password) and ensure_venv(dry_run, sudo_password)):
             return False
@@ -1900,8 +1946,8 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
     if key == "appimages":
         job_note("  AppImages sind tragbar: Die Datei IST das Programm — Daten-Restore kopiert sie.")
         return True
-    if key.startswith("flatpak-"):
-        fid = key[len("flatpak-"):]
+    if kind == "flatpak":
+        fid = value
         if not ensure_flatpak(dry_run, sudo_password):
             return False
         if _flatpak_installed(fid):
@@ -1913,16 +1959,17 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
         pkg = {"brave": "brave-browser", "mailcraft": "mailcraft",
                "librewolf": "librewolf"}[key]
         return _install_dnf_package(pkg, dry_run, sudo_password)
-    if key.startswith("dnf-"):
-        return _install_dnf_package(key[len("dnf-"):], dry_run, sudo_password)
+    if kind == "dnf":
+        return _install_dnf_package(value, dry_run, sudo_password)
     job_note(f"  Unbekanntes Programm: {key}")
     return False
 
 
 def restore_program_data(key, dry_run=False):
     """Nur NUTZERDATEN wiederherstellen (13b). Keine Programmdateien, keine alten Pakete."""
-    if key in APPIMAGE_BY_KEY:
-        return restore_appimage_data(key, dry_run)
+    kind, value = classify_key(key)
+    if kind == "appimage":
+        return restore_appimage_data(value, dry_run)
     job_note(f"— Daten wiederherstellen: {key}")
     if key == "hermes":
         items = scan_zips("hermes")
@@ -1941,8 +1988,10 @@ def restore_program_data(key, dry_run=False):
     if key == "camofox":
         items = scan_zips("system")
         if not items:
-            job_note("  Kein System-ZIP — camofox_search muss manuell kommen")
-            return True
+            # Ehrlich: ohne System-ZIP ist camofox_search nicht
+            # wiederhergestellt (30) — kein Fake-Erfolg.
+            job_note("  Kein System-ZIP — camofox_search fehlt (manuell nötig)")
+            return False
         return restore_zip_files(items[0]["path"], "system", ["local-bin/camofox_search"], dry_run)
     if key == "amethyst":
         ok = True
@@ -1959,8 +2008,8 @@ def restore_program_data(key, dry_run=False):
         return ok
     if key == "appimages":
         return restore_sync_target(TARGET_BY_KEY["appimages"], dry_run)
-    if key.startswith("flatpak-"):
-        return _restore_flatpak_data_dir(key[len("flatpak-"):], dry_run)
+    if kind == "flatpak":
+        return _restore_flatpak_data_dir(value, dry_run)
     if key == "brave":
         items = scan_zips("system")
         if not items:
@@ -1974,8 +2023,8 @@ def restore_program_data(key, dry_run=False):
         return ok
     if key == "librewolf":
         return restore_sync_subdirs(TARGET_BY_KEY["config"], ["librewolf"], dry_run)
-    if key.startswith("dnf-"):
-        return restore_sync_subdirs(TARGET_BY_KEY["config"], [key[len("dnf-"):]], dry_run)
+    if kind == "dnf":
+        return restore_sync_subdirs(TARGET_BY_KEY["config"], [value], dry_run)
     if key in ("corespread", "chatterbox", "esphome"):
         job_note("  Projektordner liegt live in der Nextcloud (Werkbank) — kein separater Daten-Restore nötig.")
         return True
@@ -2064,18 +2113,39 @@ def restore_appimage_data(key, dry_run=False):
 
 # ---------- HTTP ----------
 
+def classify_key(key):
+    """Zentrale Key-Klassifizierung (30): eine Stelle entscheidet, ob
+    ein Key AppImage, kuratiertes Programm, Hermes-Plugin, generisches
+    Flatpak (flatpak-*) oder generisches DNF-Paket (dnf-*) ist.
+    Alle Dispatch-Stellen (install, data, backup-now, Gate) nutzen
+    sie — neue Klassen nur hier erweitern."""
+    if key in APPIMAGE_BY_KEY:
+        return "appimage", key
+    if key in PROGRAM_BY_KEY:
+        return "program", key
+    if key in HERMES_PLUGINS:
+        return "plugin", key
+    if key.startswith("flatpak-"):
+        return "flatpak", key[len("flatpak-"):]
+    if key.startswith("dnf-"):
+        return "dnf", key[len("dnf-"):]
+    return "unknown", key
+
+
 def _program_name(key):
     """Anzeigename für jeden Programm-Key — inkl. generischer
     flatpak-*/dnf-*-Programme (27). None, wenn der Key unbekannt ist."""
-    prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key) or HERMES_PLUGINS.get(key)
-    if prog:
-        return prog["name"]
-    if key.startswith("flatpak-"):
-        fid = key[len("flatpak-"):]
-        return next((a["name"] for a in installed_flatpaks() if a["id"] == fid), fid)
-    if key.startswith("dnf-"):
-        pkg = key[len("dnf-"):]
-        return next((a["name"] for a in dnf_apps() if a["pkg"] == pkg), pkg)
+    kind, value = classify_key(key)
+    if kind == "appimage":
+        return APPIMAGE_BY_KEY[key]["name"]
+    if kind == "program":
+        return PROGRAM_BY_KEY[key]["name"]
+    if kind == "plugin":
+        return HERMES_PLUGINS[key]["name"]
+    if kind == "flatpak":
+        return next((a["name"] for a in installed_flatpaks() if a["id"] == value), value)
+    if kind == "dnf":
+        return next((a["name"] for a in dnf_apps() if a["pkg"] == value), value)
     return None
 
 def funktionstest_progress():
@@ -2341,12 +2411,13 @@ class Handler(BaseHTTPRequestHandler):
                             lambda d: restore_sync_category(key, d), dry_run)
         elif route == "/api/backup-now":
             key = str(payload.get("program", "") or payload.get("target", ""))
+            cls, cls_val = classify_key(key)
             if key in PROGRAM_BACKUP:
                 kind, value, label = PROGRAM_BACKUP[key]
-            elif key.startswith("flatpak-"):
-                kind, value, label = "sync", "flatpak-data", key[len("flatpak-"):]
-            elif key.startswith("dnf-"):
-                kind, value, label = "sync", "config", key[len("dnf-"):]
+            elif cls == "flatpak":
+                kind, value, label = "sync", "flatpak-data", cls_val
+            elif cls == "dnf":
+                kind, value, label = "sync", "config", cls_val
             elif key in TARGET_BY_KEY:
                 kind, value, label = "sync", key, TARGET_BY_KEY[key]["name"]
             else:

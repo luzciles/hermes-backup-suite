@@ -13,6 +13,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.request
@@ -257,14 +258,27 @@ def main():
             src = os.path.join(m.NC, "flatpak-data")
             apps = sorted(d for d in os.listdir(src)
                           if os.path.isdir(os.path.join(src, d))) if os.path.isdir(src) else []
-            bad = []
+            # „Nicht installiert" ist seit Stufe 30 ein ehrlicher
+            # Übersprung (Vorbedingung), kein Fehler — nur
+            # installierte Apps müssen im Dry-Run durchlaufen.
+            try:
+                installed = set(subprocess.run(
+                    ["flatpak", "list", "--app", "--columns=application"],
+                    capture_output=True, text=True, timeout=30).stdout.split())
+            except Exception:
+                installed = None
+            bad, skipped = [], []
             for app in apps:
+                if installed is not None and app not in installed:
+                    skipped.append(app)
+                    continue
                 if not m.restore_flatpak_app(app, dry_run=True):
                     bad.append(app)
             phase2["sync_files"][0 if not bad else 1] += len(apps) - len(bad)
             phase2["sync_files"][1] += len(bad)
             record(f"Sync-Apps {t['key']} einzeln", not bad,
-                   f"{len(apps)} Apps" + (f", Fehler: {bad[:5]}" if bad else ""))
+                   f"{len(apps)} Apps" + (f", {len(skipped)} nicht installiert (übersprungen)" if skipped else "")
+                   + (f", Fehler: {bad[:5]}" if bad else ""))
             continue
         if not os.path.isdir(t["src"]):
             record(f"Sync-Dateien {t['key']}", False, "Quelle fehlt")
