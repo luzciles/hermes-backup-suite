@@ -97,13 +97,31 @@ def api_test(name, path, payload, expect_fail=False):
 
 
 def snapshot():
+    """Nur restore-relevante Inhalte zählen — Hermes' eigener Laufzeit-
+    Churn (Checkpoints, Cache, Logs, Cron-Ausgaben, Curator, L0,
+    *-shm) darf den Schreibzugriff-Check nicht verfälschen (28)."""
     snap = {}
     cfg = os.path.join(os.path.expanduser("~"), ".hermes", "config.yaml")
     if os.path.isfile(cfg):
         snap["config.yaml_sha256"] = hashlib.sha256(open(cfg, "rb").read()).hexdigest()
     home_hermes = os.path.join(os.path.expanduser("~"), ".hermes")
-    snap["hermes_file_count"] = (
-        sum(len(fs) for _, _, fs in os.walk(home_hermes)) if os.path.isdir(home_hermes) else -1)
+    churn_dirs = {"checkpoints", "cache", "logs", "log", "cron",
+                  ".curator_backups", ".locks"}
+    churn_files = {".usage.json", ".curator_ledger.jsonl",
+                   ".skills_prompt_snapshot.json"}
+    count = 0
+    for root, dirs, files in os.walk(home_hermes):
+        rel = os.path.relpath(root, home_hermes)
+        parts = [] if rel == "." else rel.split(os.sep)
+        # TencentDB-L0 (conversations/) wächst laufend durch Capture.
+        if parts and parts[0] == "tencentdb" and "conversations" in parts:
+            dirs[:] = []
+            continue
+        dirs[:] = [d for d in dirs if d not in churn_dirs]
+        count += sum(1 for f in files
+                     if f not in churn_files
+                     and not f.endswith(("-shm", "-wal", "-journal")))
+    snap["hermes_file_count"] = count if os.path.isdir(home_hermes) else -1
     return snap
 
 
