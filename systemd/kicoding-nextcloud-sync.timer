@@ -2,7 +2,7 @@
 Description=Stuendlicher Kicoding-Nextcloud-Sync
 
 [Timer]
-OnCalendar=hourly
+OnCalendar=*-*-* *:00:00
 Persistent=true
 
 [Install]

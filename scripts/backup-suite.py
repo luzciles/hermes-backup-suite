@@ -1070,11 +1070,19 @@ def save_timer(key, cfg):
         if os.path.isfile(path):
             bak = path + ".bak-" + datetime.now().strftime("%Y%m%d-%H%M%S")
             shutil.copy2(path, bak)
+        desc = _unit_detail(entry["timer"]).get("Description") or entry["name"]
+        content = (f"[Unit]\nDescription={desc}\n\n"
+                   f"[Timer]\nOnCalendar={expr}\n"
+                   f"Persistent={'true' if cfg.get('persistent', True) else 'false'}\n\n"
+                   f"[Install]\nWantedBy=timers.target\n")
         with open(path, "w", encoding="utf-8") as f:
-            f.write(f"[Unit]\nDescription={entry['name']} (Zeitplan via Backup Suite)\n\n"
-                    f"[Timer]\nOnCalendar={expr}\n"
-                    f"Persistent={'true' if cfg.get('persistent', True) else 'false'}\n\n"
-                    f"[Install]\nWantedBy=timers.target\n")
+            f.write(content)
+        # Repo-Kopie synchron halten (install.sh nutzt sie auf einem frischen PC)
+        repo_copy = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "systemd", entry["timer"])
+        if os.path.isfile(repo_copy):
+            with open(repo_copy, "w", encoding="utf-8") as f:
+                f.write(content)
         subprocess.run(["systemctl", "--user", "daemon-reload"], timeout=30)
         subprocess.run(["systemctl", "--user", "restart", entry["timer"]], timeout=30)
         st = _sysctl_show(entry["timer"], ["ActiveState", "NextElapseUSecRealtime"])
