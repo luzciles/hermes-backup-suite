@@ -2220,6 +2220,12 @@ function buildCtxTab(row) {{
       G('Backup', B('🛡️', 'Backup erstellen', 'startJob(' + Q + '/api/backup-now' + Q + ', {{target: ' + Q + key + Q + ', dry_run: dryRun()}})')) +
       G('Inhalt', B('📂', 'Durchsuchen', 'browseSync(' + Q + key + Q + ', ' + Q + Q + ')')) +
       G('Edit', B('✏️', 'Einstellungen', 'openEditPanel(' + Q + key + Q + ')')));
+  }} else if (kind === 'ziprow') {{
+    const url = row.dataset.zipkind === 'hermes' ? '/api/restore' : '/api/restore-zip';
+    let tabs = G('Inhalt', B('📂', 'Durchsuchen', 'browse(' + Q + 'zip' + Q + ', ' + Q + row.dataset.zip + Q + ', ' + Q + Q + ')')) +
+      G('Wiederherstellen', B('↺', 'Komplett', 'startJob(' + Q + url + Q + ', {{file: ' + Q + row.dataset.zip + Q + ', dry_run: dryRun()}})'));
+    if (row.dataset.zipkind === 'hermes') tabs += G('Schnell', B('💬', 'Nur Sessions', 'startJob(' + Q + '/api/restore-zip-files' + Q + ', {{file: ' + Q + row.dataset.zip + Q + ', paths: [' + Q + 'sessions/' + Q + '], dry_run: dryRun()}})'));
+    setCtxTab('Backup-Version', tabs);
   }} else if (kind === 'zip') {{
     const paths = JSON.parse(row.dataset.paths || '[]');
     setCtxTab('Backup-Inhalt',
@@ -3841,18 +3847,10 @@ def render_html():
         items = scan_zips(kind)
         rows = ""
         for it in items:
-            extra = ""
-            if kind == "hermes":
-                extra = f"""<button class="btn small" onclick="startJob('/api/restore-zip-files', {{file: '{html.escape(it['name'], quote=True)}', paths: ['sessions/'], dry_run: dryRun()}})">Nur Sessions</button>"""
-            rows += f"""<div class="row">
+            rows += f"""<div class="row" data-kind="ziprow" data-zip="{html.escape(it['name'], quote=True)}" data-zipkind="{kind}">
   <div class="row-main">
     <span class="fname"><button class="chev" onclick="toggleTree('zip', '{html.escape(it['name'], quote=True)}', '{kind}', '{it['mtime'].strftime('%d.%m.%Y %H:%M')}')">▸</button> {html.escape(it['name'])}</span>
     <span class="fmeta">{it['mtime'].strftime('%d.%m.%Y %H:%M')} · {human_size(it['size'])}</span>
-  </div>
-  <div class="row-btns">
-    <button class="btn small" onclick="browse('zip', '{html.escape(it['name'], quote=True)}', '')">📂 Durchsuchen</button>
-    {extra}
-    <button class="btn small" onclick="startJob('{restore_url(kind)}', {{file: '{html.escape(it['name'], quote=True)}', dry_run: dryRun()}})">Komplett</button>
   </div>
 </div>
 <div class="tree" id="tree-zip-{re.sub(r'[^a-zA-Z0-9]', '_', it['name'])}" hidden></div>"""
@@ -3865,9 +3863,6 @@ def render_html():
   {rows}
 </details>""")
 
-    def restore_url(kind):
-        return "/api/restore" if kind == "hermes" else "/api/restore-zip"
-
     zip_section("hermes", "💾 Hermes-Backup", "Konfiguration, Skills, Sessions, TencentDB")
     zip_section("webui", "🌐 WebUI-Backup", "hermes-webui Quellcode + Config")
     zip_section("system", "⚙️ System-Backup", "Units, Skripte, Patches, SSH, Browser, Listen")
@@ -3878,15 +3873,11 @@ def render_html():
         for key in cat["members"]:
             t = TARGET_BY_KEY[key]
             exists = os.path.isdir(t["src"])
-            members.append(f"""<div class="row">
+            members.append(f"""<div class="row" data-kind="sync" data-key="{t['key']}">
   <div class="row-main">
     <span class="fname"><button class="chev" onclick="toggleTree('sync', '{t['key']}')">▸</button> {html.escape(t['name'])}</span>
     <span class="fmeta">{html.escape(t['desc'])} · {disk_size(t['src']) if exists else 'fehlt'}</span>
     {desc3_html(t.get('was'), t.get('macht'), t.get('beinhaltet'))}
-  </div>
-  <div class="row-btns">
-    <button class="btn small" onclick="browseSync('{t['key']}', '')">📂 Durchsuchen</button>
-    <button class="btn small" onclick="startJob('/api/restore-sync', {{target: '{t['key']}', dry_run: dryRun()}})">Komplett</button>
   </div>
 </div>
 <div class="tree" id="tree-sync-{re.sub(r'[^a-zA-Z0-9]', '_', t['key'])}" hidden></div>""")
