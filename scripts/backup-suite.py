@@ -770,7 +770,7 @@ JOB_MONITOR = [
      "desc": "ZIPs auf die zweite Platte, stündlich (nur bei neuen ZIPs)"},
     {"key": "kicoding-nextcloud-sync", "name": "Kicoding-Sync", "script": "kicoding-nextcloud-sync.sh",
      "service": "kicoding-nextcloud-sync.service", "timer": "kicoding-nextcloud-sync.timer",
-     "desc": "ICM-Projekte → Nextcloud, täglich 02:00"},
+     "desc": "ICM-Projekte → Nextcloud/kicoding, stündlich (nur bei Änderungen)"},
 ]
 
 def _sysctl_show(unit, props):
@@ -792,6 +792,19 @@ def _fmt_sysd_time(s):
         return "—"
     return f"{m.group(3)}.{m.group(2)}. {m.group(4)}:{m.group(5)}"
 
+def _unit_detail(unit):
+    """Liest OnCalendar/Persistent/ExecStart/Type/Description aus einer Unit-Datei."""
+    path = os.path.expanduser(f"~/.config/systemd/user/{unit}")
+    detail = {}
+    if os.path.isfile(path):
+        for line in open(path, encoding="utf-8", errors="replace"):
+            line = line.strip()
+            if "=" in line and not line.startswith(("#", ";", "[")):
+                k, v = line.split("=", 1)
+                if k in ("OnCalendar", "Persistent", "ExecStart", "Type", "Description", "RandomizedDelaySec"):
+                    detail[k] = v
+    return detail
+
 def job_monitor_status():
     jobs = []
     for j in JOB_MONITOR:
@@ -808,11 +821,19 @@ def job_monitor_status():
         except Exception:
             pass
         status = "läuft" if running else ("Fehler" if svc.get("ExecMainStatus") not in (None, "", "0") else "ok")
+        td = _unit_detail(j["timer"])
+        sd = _unit_detail(j["service"])
         info = {"key": j["key"], "name": j["name"], "script": j["script"],
                 "desc": j["desc"], "status": status, "running": running,
                 "last": _fmt_sysd_time(start), "duration_s": duration,
                 "next": _fmt_sysd_time(tim.get("NextElapseUSecRealtime", "")),
-                "timer_active": tim.get("ActiveState") == "active", "skipped": False}
+                "timer_active": tim.get("ActiveState") == "active", "skipped": False,
+                "schedule": {"timer_unit": j["timer"], "oncalendar": td.get("OnCalendar", "—"),
+                             "persistent": td.get("Persistent", "false") == "true",
+                             "randomized_delay": td.get("RandomizedDelaySec", ""),
+                             "service_unit": j["service"], "type": sd.get("Type", "—"),
+                             "exec_start": sd.get("ExecStart", "—"),
+                             "description": td.get("Description", "") or sd.get("Description", "")}}
         if j["key"] == "hermes-backup" and os.path.isfile(STATUS_FILE):
             try:
                 st = json.load(open(STATUS_FILE, encoding="utf-8"))
@@ -2170,8 +2191,15 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
 .jm-head {{ display: flex; align-items: center; gap: 10px; }}
 .jm-head h2 {{ margin: 0; font-size: 16px; }}
 .jm-updated {{ margin-left: auto; color: #888; font-size: 12px; }}
-.jobcard {{ display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-top: 1px solid #1a1a1a; }}
-.jobcard:first-child {{ border-top: none; }}
+.jobwrap {{ border-top: 1px solid #1a1a1a; }}
+.jobwrap:first-child {{ border-top: none; }}
+.jobcard {{ display: flex; align-items: center; gap: 16px; padding: 10px 12px; }}
+.jobcard .chev {{ flex-shrink: 0; }}
+.schedule-box {{ margin: 0 12px 12px 40px; padding: 10px 14px; background: #050505; border: 1px solid #222; border-radius: 8px; }}
+.sb-title {{ font-weight: 600; margin-bottom: 6px; }}
+.sb-row {{ color: #aaa; font-size: 13px; margin: 3px 0; }}
+.sb-row span {{ color: #D4D4D4; }}
+.sb-row code {{ color: #c4b5fd; }}
 .jc-main {{ flex: 1; min-width: 0; }}
 .jc-name {{ font-weight: 600; }}
 .jc-script {{ color: #888; font-size: 13px; }}
@@ -2425,7 +2453,9 @@ function jmDur(s) {{
 }}
 function renderJobs(jobs) {{
   $('jm-body').innerHTML = jobs.map(function (j) {{
-    return '<div class="jobcard">' +
+    var s = j.schedule || {{}};
+    return '<div class="jobwrap"><div class="jobcard">' +
+      '<button class="chev" onclick="toggleChildren(this)">▸</button>' +
       '<div class="jc-main">' +
       '<div class="jc-name">' + j.name + ' ' + jmBadge(j) + '</div>' +
       '<div class="jc-script">' + j.script + ' · ' + j.desc + '</div>' +
@@ -2434,7 +2464,20 @@ function renderJobs(jobs) {{
       '<div class="jc-btns">' +
       '<button class="btn small" onclick="openScriptEditor(' + "'" + j.key + "'" + ')">✏️ Bearbeiten</button>' +
       '<button class="btn small" onclick="runJobNow(' + "'" + j.key + "'" + ', ' + "'" + j.name + "'" + ')">▶ Jetzt ausführen</button>' +
-      '</div></div>';
+      '</div></div>' +
+      '<div class="tchildren" hidden><div class="schedule-box">' +
+      '<div class="sb-title">⏱ Zeitplan (systemd-Timer)</div>' +
+      '<div class="sb-row"><span>Timer-Unit:</span> <code>' + (s.timer_unit || '—') + '</code></div>' +
+      '<div class="sb-row"><span>Zeitplan:</span> <code>' + (s.oncalendar || '—') + '</code>' +
+      (s.persistent ? ' · Persistent (Nachlauf nach Neustart)' : '') +
+      (s.randomized_delay ? ' · Zufallsverzögerung: ' + s.randomized_delay : '') + '</div>' +
+      '<div class="sb-row"><span>Timer aktiv:</span> ' + (j.timer_active ? '✓ ja' : '✘ nein') +
+      ' · Nächster Lauf: ' + j.next + '</div>' +
+      '<div class="sb-row"><span>Service-Unit:</span> <code>' + (s.service_unit || '—') + '</code>' +
+      ' · Typ: ' + (s.type || '—') + '</div>' +
+      '<div class="sb-row"><span>Startet:</span> <code>' + (s.exec_start || '—') + '</code></div>' +
+      (s.description ? '<div class="sb-row"><span>Beschreibung:</span> ' + s.description + '</div>' : '') +
+      '</div></div></div>';
   }}).join('');
 }}
 let smKey = null;
@@ -2944,7 +2987,7 @@ function groupHeader(icon, name, count, depth, childrenHtml, groupCheck, desc, r
 }}
 
 function toggleChildren(btn) {{
-  const host = btn.closest('.tnode, .row');
+  const host = btn.closest('.tnode, .row, .jobcard');
   const box = host ? host.nextElementSibling : btn.parentElement.nextElementSibling;
   if (!box || !box.classList.contains('tchildren')) return;
   box.hidden = !box.hidden;

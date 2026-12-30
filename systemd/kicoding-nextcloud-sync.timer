@@ -1,8 +1,8 @@
 [Unit]
-Description=Taeglicher Kicoding-Nextcloud-Sync
+Description=Stuendlicher Kicoding-Nextcloud-Sync
 
 [Timer]
-OnCalendar=*-*-* 02:00:00
+OnCalendar=hourly
 Persistent=true
 
 [Install]

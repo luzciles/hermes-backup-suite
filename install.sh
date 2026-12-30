@@ -16,12 +16,13 @@ cp -v "$HERE/scripts/hermes-backup-dashboard.py" "$HOME/hermes-backup-dashboard.
 cp -v "$HERE/scripts/hermes-backup-web.py"       "$HOME/hermes-backup-web.py"
 cp -v "$HERE/scripts/hermes-backup-launcher.sh"  "$HOME/hermes-backup-launcher.sh"
 cp -v "$HERE/scripts/werkbank-nextcloud-sync.sh" "$HOME/werkbank-nextcloud-sync.sh"
+cp -v "$HERE/scripts/kicoding-nextcloud-sync.sh" "$HOME/kicoding-nextcloud-sync.sh"
 cp -v "$HERE/scripts/hermes-zip-mirror.sh"       "$HOME/hermes-zip-mirror.sh"
 # backup-suite.py liegt bereits im Repo (dieses Skript kopiert nur, wenn
 # install.sh aus einem anderen Verzeichnis läuft)
 [ "$HERE/scripts/backup-suite.py" -ef "$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite.py" ] \
   || cp -v "$HERE/scripts/backup-suite.py" "$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite.py"
-chmod +x "$HOME/hermes-auto-backup.sh" "$HOME/hermes-backup-launcher.sh" "$HOME/werkbank-nextcloud-sync.sh" "$HOME/hermes-zip-mirror.sh" "$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite.py"
+chmod +x "$HOME/hermes-auto-backup.sh" "$HOME/hermes-backup-launcher.sh" "$HOME/werkbank-nextcloud-sync.sh" "$HOME/kicoding-nextcloud-sync.sh" "$HOME/hermes-zip-mirror.sh" "$HOME/Werkbank/hermes-backup-suite/scripts/backup-suite.py"
 
 # 2) Launcher in PATH for the desktop entry
 mkdir -p "$HOME/.local/bin"
