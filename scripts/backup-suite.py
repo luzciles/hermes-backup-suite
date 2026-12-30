@@ -758,7 +758,7 @@ def scan_zips(kind):
     rx = ZIP_RES[kind]
     items = []
     try:
-        for name in sorted(os.listdir(BACKUP_DIR), reverse=True):
+        for name in os.listdir(BACKUP_DIR):
             if not rx.match(name):
                 continue
             p = os.path.join(BACKUP_DIR, name)
@@ -770,6 +770,9 @@ def scan_zips(kind):
                           "mtime": datetime.fromtimestamp(st.st_mtime)})
     except FileNotFoundError:
         pass
+    # Nach Änderungszeit sortieren, nicht nach Dateiname: Namen sind
+    # DD.MM.YYYY_HH:MM — lexikographisch steht 31.12.2026 über 02.01.2027.
+    items.sort(key=lambda it: it["mtime"], reverse=True)
     return items[:MAX_BACKUPS]
 
 
@@ -1345,8 +1348,8 @@ def restore_sync_target(t, dry_run=False):
     if t["flags"] == ["SPECIAL"]:
         return restore_flatpak_data(dry_run)
     if not os.path.isdir(t["src"]):
-        job_note(f"  übersprungen: Quelle fehlt ({t['src']})")
-        return True
+        job_note(f"  FEHLER: Quelle fehlt ({t['src']}) — nichts wiederhergestellt")
+        return False
     os.makedirs(t["dst"], exist_ok=True)
     return run_cmd_stream(["rsync", "-a", "--progress", *t["flags"],
                            t["src"] + "/", t["dst"] + "/"], dry_run) == 0
@@ -1477,6 +1480,11 @@ def copy_selected(stage, kind, selected, dry_run=False):
     """Ausgewählte ZIP-Einträge (Dateien/Ordner) aus dem Staging-Ordner kopieren."""
     ok = True
     for rel in selected:
+        # Verteidigung in Tiefe: unsichere Pfade hier nie übernehmen.
+        if not safe_rel(rel.rstrip("/")):
+            job_note(f"  übersprungen: {rel} (unsicherer Pfad)")
+            ok = False
+            continue
         src = os.path.join(stage, rel.rstrip("/"))
         if kind == "hermes":
             dst = os.path.join(HOME, ".hermes", rel.rstrip("/"))
@@ -1505,9 +1513,15 @@ def copy_selected(stage, kind, selected, dry_run=False):
             job_note(f"  FEHLER beim Kopieren von {rel}: {exc}")
             ok = False
     if kind == "system" and not dry_run:
-        key = os.path.join(HOME, ".ssh", "id_ed25519")
-        if os.path.isfile(key):
-            os.chmod(key, 0o600)
+        ssh_dir = os.path.join(HOME, ".ssh")
+        if os.path.isdir(ssh_dir):
+            for name in os.listdir(ssh_dir):
+                p = os.path.join(ssh_dir, name)
+                if os.path.isfile(p) and not name.endswith(".pub"):
+                    try:
+                        os.chmod(p, 0o600)
+                    except OSError:
+                        pass
         subprocess.run(["systemctl", "--user", "daemon-reload"],
                        capture_output=True, timeout=30)
     return ok
@@ -1531,6 +1545,10 @@ def restore_zip_files(path, kind, selected, dry_run=False):
     valid = {e[0] for e in entries}
     checked = []
     for rel in selected:
+        # Zip-Slip-Schutz: Einträge mit ".." / absolutem Pfad nie übernehmen.
+        if not safe_rel(rel.rstrip("/")):
+            job_note(f"  übersprungen: {rel} (unsicherer Pfad)")
+            continue
         if rel in valid:
             checked.append(rel)
         elif rel.endswith("/") and any(e.startswith(rel) for e in valid):
@@ -1540,6 +1558,9 @@ def restore_zip_files(path, kind, selected, dry_run=False):
     if not checked:
         job_note("  Keine gültigen Einträge ausgewählt")
         return False
+    # Sicherung vor jedem Restore, der in ~/.hermes schreibt (Prinzip 5).
+    if kind in ("hermes", "system"):
+        safety_snapshot(dry_run)
     stage = tempfile.mkdtemp(prefix="backup-suite-restore-")
     try:
         if run_cmd_stream(["unzip", "-o", path, "-d", stage, *checked],
@@ -1571,8 +1592,8 @@ def restore_webui_zip(path, dry_run=False):
 def restore_hermes_backup(path, dry_run=False):
     job_note(f"— Hermes-Backup: {os.path.basename(path)}")
     if not shutil.which("hermes"):
-        job_note("  Hermes-Binary nicht gefunden — Schritt übersprungen (Suite läuft ohne Hermes).")
-        return True
+        job_note("  FEHLER: Hermes-Binary nicht gefunden — Schritt nicht ausgeführt (Suite läuft ohne Hermes, aber der Restore ist damit unvollständig).")
+        return False
     safety_snapshot(dry_run)
     if run_cmd_stream(["hermes", "import", path, "--force"], dry_run) != 0:
         return False
@@ -1620,8 +1641,10 @@ def restore_tencentdb(zip_path, dry_run=False):
     if not sys_zips:
         job_note("Kein System-Backup gefunden — Gateway & Patches übersprungen")
         return True
-    job_note(f"TencentDB komplett: Gateway & Patches aus {sys_zips[-1]}")
-    return restore_zip_files(os.path.join(BACKUP_DIR, sys_zips[-1]), "system",
+    # Neueste nach Änderungszeit, nicht lexikographisch (DD.MM.YYYY-Namen).
+    newest_sys = max(sys_zips, key=lambda f: os.path.getmtime(os.path.join(BACKUP_DIR, f)))
+    job_note(f"TencentDB komplett: Gateway & Patches aus {newest_sys}")
+    return restore_zip_files(os.path.join(BACKUP_DIR, newest_sys), "system",
                              ["tdai-gateway.yaml", "memorycore-local/"], dry_run)
 
 
@@ -4125,7 +4148,8 @@ def catalog_tencentdb(zip_path):
     except OSError:
         sys_zips = []
     if sys_zips:
-        sz = sys_zips[-1]
+        # Neueste nach Änderungszeit, nicht lexikographisch (DD.MM.YYYY-Namen).
+        sz = max(sys_zips, key=lambda f: os.path.getmtime(os.path.join(BACKUP_DIR, f)))
         gateway = [
             {"name": "Speicher-Gateway-Config", "desc": "Steuert den TencentDB-Speicher — gehört zu den Erinnerungen",
              "file": sz, "path": "tdai-gateway.yaml"},
