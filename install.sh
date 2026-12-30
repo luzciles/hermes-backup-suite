@@ -40,10 +40,12 @@ mkdir -p "$HOME/.config/systemd/user"
 cp -v "$HERE/systemd/"*.service "$HOME/.config/systemd/user/"
 cp -v "$HERE/systemd/"*.timer   "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
+systemctl --user enable --now backup-suite.service             || true
 systemctl --user enable --now hermes-backup.timer           || true
 systemctl --user enable --now hermes-backup-dashboard.timer || true
 systemctl --user enable --now werkbank-nextcloud-sync.timer || true
 systemctl --user enable --now hermes-zip-mirror.timer       || true
+systemctl --user enable --now kicoding-nextcloud-sync.timer || true
 
 # 5) Start the web dashboard if not already running (idempotent)
 "$HOME/.local/bin/hermes-backup-dashboard" >/dev/null 2>&1 || true

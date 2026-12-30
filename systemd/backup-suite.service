@@ -1,0 +1,13 @@
+[Unit]
+Description=Backup Suite (Web-Oberflaeche, Port 8789)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Werkbank/hermes-backup-suite
+ExecStart=/usr/bin/python3 %h/Werkbank/hermes-backup-suite/scripts/backup-suite.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

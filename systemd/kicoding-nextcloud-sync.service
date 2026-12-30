@@ -1,0 +1,6 @@
+[Unit]
+Description=Kicoding-Projekte nach Nextcloud synchronisieren
+
+[Service]
+Type=oneshot
+ExecStart=/home/luzcile/kicoding-nextcloud-sync.sh
