@@ -23,6 +23,7 @@ from datetime import datetime
 STATUS_FILE = os.path.expanduser("~/.hermes-backup-status.json")
 SYNC_STATUS_FILE = os.path.expanduser("~/.werkbank-sync-status.json")
 MIRROR_STATUS_FILE = os.path.expanduser("~/.hermes-zip-mirror-status.json")
+KICODING_STATUS_FILE = os.path.expanduser("~/.kicoding-sync-status.json")
 SYNC_LOG = os.path.expanduser("~/.werkbank-sync.log")
 BACKUP_DIR = os.path.expanduser("~/Nextcloud Luzcile/hermes")
 MIRROR_DIR = "/mnt/e4f4576e-7971-4839-967b-2fb43796dfb5/hermes-backup"
@@ -41,6 +42,7 @@ SYNC_TARGETS = [
     ("Flatpak-Daten", os.path.join(NC, "flatpak-data")),
     ("Dokumente", os.path.join(NC, "dokumente")),
     ("App-Configs", os.path.join(NC, "config")),
+    ("Kicoding (Sicherheitskopie)", os.path.join(NC, "kicoding")),
 ]
 
 RSYNC_PROGRESS_RE = re.compile(
@@ -180,7 +182,7 @@ def status_color(state):
         state, "#6b7280")
 
 
-def generate_html(status, backups, n_stale, sync_status, mirror_status):
+def generate_html(status, backups, n_stale, sync_status, mirror_status, kicoding_status):
     status_color_main = status_color(status.get("status", "idle"))
     if status.get("status") == "running":
         label_main = f"Backup läuft… ({running_text(status)})"
@@ -239,6 +241,10 @@ def generate_html(status, backups, n_stale, sync_status, mirror_status):
          "2. Platte /hermes-backup",
          mirror_status.get("status", "idle"), mirror_status.get("last_success"),
          mirror_status.get("duration_seconds"), running_text(mirror_status)),
+        ("Kicoding-Sync", "ICM-Projekte (zweite Kopie)",
+         "Nextcloud/kicoding",
+         kicoding_status.get("status", "idle"), kicoding_status.get("last_success"),
+         kicoding_status.get("duration_seconds"), running_text(kicoding_status)),
     ]
 
     rows = ""
@@ -337,7 +343,8 @@ n_stale = len([b for b in status.get("backups", [])
                if b.get("file") not in disk_files])
 sync_status = load_json(SYNC_STATUS_FILE)
 mirror_status = load_json(MIRROR_STATUS_FILE)
-html = generate_html(status, backups, n_stale, sync_status, mirror_status)
+kicoding_status = load_json(KICODING_STATUS_FILE)
+html = generate_html(status, backups, n_stale, sync_status, mirror_status, kicoding_status)
 
 os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
 with open(OUTPUT_FILE, 'w') as f:
