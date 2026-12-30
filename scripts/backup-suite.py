@@ -294,14 +294,6 @@ PROGRAMS = [
      "macht": "Erstellt und lädt die Software für deine Sensoren; die Konfigurationen liegen live in der Nextcloud (Werkbank).",
      "beinhaltet": "Deine ESPHome-Konfigurationen (z. B. Begonie-Licht-Sensor).",
      "status": _prog_esphome_status},
-    {"key": "camofox", "name": "Camofox", "icon": "🥷",
-     "install_type": "andere", "root": False,
-     "desc": "Anti-Detect-Browser für Web-Recherchen",
-     "data": "Such-Skript camofox_search (aus System-ZIP)",
-     "was": "Ein Browser, der Webseiten so besucht, als wärst du ein normaler Besucher — für Recherchen, die sonst blockiert werden.",
-     "macht": "Sucht im Internet und holt Seiteninhalte für Hermes; die Daten-Wiederherstellung stellt das Such-Skript wieder her.",
-     "beinhaltet": "Das Such-Skript camofox_search und die Browser-Einstellungen.",
-     "status": _prog_camofox_status},
 ]
 PROGRAM_BY_KEY = {p["key"]: p for p in PROGRAMS}
 
@@ -342,6 +334,11 @@ APPIMAGE_PROGRAMS = [
 ]
 APPIMAGE_BY_KEY = {p["key"]: p for p in APPIMAGE_PROGRAMS}
 
+# Hermes-Plugins/Skills (unter Hermes eingeordnet, kein eigenständiges Programm)
+HERMES_PLUGINS = {
+    "camofox": {"name": "Camofox (Plugin)"},
+}
+
 
 def _appimage_file(match, base=None):
     """Dateiname in base (Standard: ~/AppImages) per Muster finden."""
@@ -362,7 +359,7 @@ PROGRAM_GROUPS = [
     ("flatpak", "📦 Flatpak", "Per Flatpak aus dem Internet installieren"),
     ("snap", "📦 Snap", "Per Snap aus dem Internet installieren"),
     ("dnf", "📦 RPM / DNF", "System-Pakete — Installation braucht Root (Passwort)"),
-    ("appimage", "📦 AppImage", "Tragbare Dateien — Kopie aus dem Nextcloud-Sync"),
+    ("appimage", "📦 AppImage", "Tragbare Dateien — neueste Version von GitHub, Daten aus der Nextcloud-Kopie"),
     ("andere", "🧩 Andere (pip / venv / Git / Docker)", "Eigene Installationswege, frisch aus dem Internet"),
 ]
 PC_NAME = os.uname().nodename if hasattr(os, "uname") else "PC"
@@ -1155,30 +1152,100 @@ def ensure_flatpak(dry_run=False, sudo_password=None):
     return _dnf_install(["flatpak"], dry_run, sudo_password)
 
 
+def _install_hermes(dry_run=False, sudo_password=None, update=False):
+    """Hermes frisch installieren (pip + Desktop-App). Wird auch von ktquant genutzt."""
+    if not ensure_python_pip(dry_run, sudo_password):
+        return False
+    installed = bool(shutil.which("hermes"))
+    if installed and not update:
+        job_note("  Hermes ist installiert — keine Installation nötig (Update nur per Schalter).")
+        return True
+    if installed and update:
+        job_note("  Hermes-Update (neueste Version)…")
+        if run_cmd_stream(["hermes", "update", "--yes"], dry_run) != 0:
+            return False
+    else:
+        job_note("  Hermes fehlt — installiere neueste Version (pip)…")
+        if run_cmd_stream(["python3", "-m", "pip", "install", "--user", "hermes-agent"],
+                          dry_run) != 0:
+            return False
+    job_note("  Desktop-App nachziehen…")
+    return run_cmd_stream(["hermes", "desktop", "--build-only"], dry_run) == 0
+
+
+KTQUANT_PROVIDER_BLOCK = """  radiance:
+    api_mode: chat_completions
+    base_url: http://127.0.0.1:8089/v1
+    context_length: 262144
+    discover_models: true
+    enabled: true
+    model: museglimmer-1.5-30b-ktq
+    name: radiance
+"""
+
+
+def register_ktquant_provider(dry_run=False):
+    """ktquant als Custom-Provider in ~/.hermes/config.yaml eintragen (15).
+
+    Fügt den providers.radiance-Block ein (falls fehlend) und setzt
+    model.default/provider auf ktquant, damit ein frischer Hermes direkt
+    ktquant verwenden kann. Textbasiert, ohne YAML-Bibliothek."""
+    path = os.path.join(HOME, ".hermes", "config.yaml")
+    if not os.path.isfile(path):
+        job_note("  Keine config.yaml — Provider-Eintrag übersprungen (Hermes-Import macht das).")
+        return True
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    changed = []
+    if "  radiance:" not in text:
+        lines = text.splitlines(keepends=True)
+        idx = next((i for i, ln in enumerate(lines) if ln.startswith("providers:")), None)
+        if idx is None:
+            job_note("  FEHLER: Kein providers:-Block in config.yaml — Eintrag nicht möglich.")
+            return False
+        lines.insert(idx + 1, KTQUANT_PROVIDER_BLOCK)
+        text = "".join(lines)
+        changed.append("providers.radiance eingetragen")
+    # model.default / model.provider auf ktquant setzen
+    mlines = text.splitlines(keepends=True)
+    midx = next((i for i, ln in enumerate(mlines) if ln.startswith("model:")), None)
+    if midx is not None:
+        end = next((i for i in range(midx + 1, len(mlines)) if mlines[i] and not mlines[i].startswith(" ")), len(mlines))
+        for j in range(midx + 1, end):
+            if mlines[j].strip().startswith("default:") and "museglimmer-1.5-30b-ktq" not in mlines[j]:
+                mlines[j] = "  default: museglimmer-1.5-30b-ktq\n"
+                changed.append("model.default = museglimmer-1.5-30b-ktq")
+            elif mlines[j].strip().startswith("provider:") and "radiance" not in mlines[j]:
+                mlines[j] = "  provider: radiance\n"
+                changed.append("model.provider = radiance")
+        text = "".join(mlines)
+    if not changed:
+        job_note("  ktquant-Provider ist bereits eingetragen.")
+        return True
+    if dry_run:
+        job_note(f"  DRY-RUN: würde in config.yaml ändern: {', '.join(changed)}")
+        return True
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    job_note(f"  config.yaml aktualisiert: {', '.join(changed)}")
+    return True
+
+
 def install_program(key, dry_run=False, sudo_password=None, update=False):
     """Programm FRISCH aus dem Internet installieren (13b). Keine alten Pakete."""
     if key in APPIMAGE_BY_KEY:
         return install_appimage(key, dry_run)
     job_note(f"— Frisch installieren: {key}")
     if key == "hermes":
-        if not ensure_python_pip(dry_run, sudo_password):
-            return False
-        installed = bool(shutil.which("hermes"))
-        if installed and not update:
-            job_note("  Hermes ist installiert — keine Installation nötig (Update nur per Schalter).")
-            return True
-        if installed and update:
-            job_note("  Hermes-Update (neueste Version)…")
-            if run_cmd_stream(["hermes", "update", "--yes"], dry_run) != 0:
-                return False
-        else:
-            job_note("  Hermes fehlt — installiere neueste Version (pip)…")
-            if run_cmd_stream(["python3", "-m", "pip", "install", "--user", "hermes-agent"],
-                              dry_run) != 0:
-                return False
-        job_note("  Desktop-App nachziehen…")
-        return run_cmd_stream(["hermes", "desktop", "--build-only"], dry_run) == 0
+        return _install_hermes(dry_run, sudo_password, update)
     if key == "ktquant":
+        # Hermes zuerst: ohne Hermes kein Provider-Eintrag möglich (15).
+        if not shutil.which("hermes"):
+            job_note("  Hermes fehlt — installiere zuerst Hermes (mit Desktop-App)…")
+            if not _install_hermes(dry_run, sudo_password):
+                return False
+        if not register_ktquant_provider(dry_run):
+            return False
         if not ensure_docker(dry_run, sudo_password):
             return False
         if _cmd_ok(["docker", "image", "inspect", "stilldeadcode/radiance:2.13.0"]):
@@ -1604,7 +1671,7 @@ class Handler(BaseHTTPRequestHandler):
                             dry_run)
         elif route == "/api/restore-program":
             key = str(payload.get("program", ""))
-            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key)
+            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key) or HERMES_PLUGINS.get(key)
             if not prog:
                 self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
                 return
@@ -1612,7 +1679,7 @@ class Handler(BaseHTTPRequestHandler):
                             lambda d: restore_program(key, d), dry_run)
         elif route == "/api/install-program":
             key = str(payload.get("program", ""))
-            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key)
+            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key) or HERMES_PLUGINS.get(key)
             if not prog:
                 self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
                 return
@@ -1624,7 +1691,7 @@ class Handler(BaseHTTPRequestHandler):
                                                       update), dry_run)
         elif route == "/api/restore-program-data":
             key = str(payload.get("program", ""))
-            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key)
+            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key) or HERMES_PLUGINS.get(key)
             if not prog:
                 self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
                 return
@@ -3000,6 +3067,15 @@ def hermes_subtree_html():
 </div><div class="tchildren" hidden></div>"""
     else:
         rows += '<div class="tnode" style="padding-left:20px"><span class="icon">🌐</span><span class="tname">WebUI</span><span class="tmeta">kein WebUI-Backup vorhanden</span></div>'
+    # Camofox: Hermes-Plugin/Skill (Anti-Detect-Browser)
+    camo_status = _prog_camofox_status()
+    rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+  <span class="icon">🥷</span>
+  <div style="flex:1; min-width:0"><div class="tname">Camofox (Plugin)</div>{desc3_html('Ein Browser, der Webseiten so besucht, als wärst du ein normaler Besucher — für Recherchen, die sonst blockiert werden.', 'Sucht im Internet und holt Seiteninhalte für Hermes; frisch installieren lädt das camoufox-Paket aus dem Internet.', 'Das Such-Skript camofox_search (aus System-ZIP) und die Browser-Einstellungen.')}</div>
+  <span class="tmeta">{html.escape(camo_status)}</span>
+  <button class="btn small" onclick="installProgram('camofox', false, false)">📥 Programm frisch installieren</button>
+  <button class="btn small" onclick="startJob('/api/restore-program-data', {{program: 'camofox', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
+</div>"""
     return rows
 
 
@@ -3040,14 +3116,52 @@ def amethyst_subtree_html():
     return rows
 
 
+def _amethyst_variant():
+    """Aktuelle Amethyst-Installationsart: nur die installierte wird gezeigt.
+
+    Nur Flatpak installiert -> 'flatpak'; AppImage installiert (auch wenn
+    beides da ist) -> 'appimage' (README listet AppImage zuerst); keines ->
+    'appimage' als Installationsziel. Mods/Games liegen in ~/Games/Amethyst
+    für beide; Config unterscheidet sich (AppImage: ~/.config +
+    ~/.local/share, Flatpak: sandboxed ~/.var/app/.../data)."""
+    flat = _flatpak_installed("io.github.Amethyst.ModManager")
+    app = _appimage_file("amethyst") is not None
+    if flat and not app:
+        return "flatpak"
+    return "appimage"
+
+
+def prism_instances_html():
+    """Minecraft-Instanzen des Prism Launchers als Untermenü (live gelesen)."""
+    t = TARGET_BY_KEY["prism"]
+    for base in (t["dst"], t["src"]):
+        idir = os.path.join(base, "PrismLauncher", "instances")
+        if os.path.isdir(idir):
+            break
+    else:
+        return '<div class="empty">Keine Instanzen gefunden.</div>'
+    rows = ""
+    for name in sorted(d for d in os.listdir(idir)
+                       if os.path.isdir(os.path.join(idir, d))):
+        rows += f"""<div class="tnode" style="padding-left:40px; align-items:flex-start">
+  <span class="icon">⛏️</span>
+  <div style="flex:1; min-width:0"><div class="tname">{html.escape(name)}</div>{desc3_html('Eine Minecraft-Instanz mit eigener Version, Mods und gespeicherter Welt.', 'Stellt nur diese Instanz wieder her.', 'Version, Mods, Einstellungen und gespeicherte Welt von ' + name + '.')}</div>
+  <button class="btn small" onclick="startJob('/api/restore-sync-subdirs', {{target: 'prism', subdirs: ['PrismLauncher/instances/{html.escape(name, quote=True)}'], dry_run: dryRun()}})">↺ Wiederherstellen</button>
+</div>"""
+    return rows or '<div class="empty">Keine Instanzen gefunden.</div>'
+
+
 def pc_tree_html():
     """PC-Baum (13c): eine Ober-Kategorie — Programme nach Installationsart,
     Daten wie im Dateimanager (Festplatten → Luzcile → Ordner)."""
     prog_html = ""
+    amethyst_variant = _amethyst_variant()
     for group_key, group_title, group_desc in PROGRAM_GROUPS:
         if group_key == "appimage":
             rows = ""
             for p in APPIMAGE_PROGRAMS:
+                if p["key"] == "appimage-amethyst" and amethyst_variant == "flatpak":
+                    continue  # Amethyst nur einmal: Flatpak ist die aktuelle Art
                 status = _prog_appimage_status(p["match"])
                 gh = (f'<a class="btn small" href="https://github.com/{html.escape(p["repo"])}" target="_blank" rel="noopener">🔗 GitHub</a>'
                       if p.get("repo") else
@@ -3064,6 +3178,15 @@ def pc_tree_html():
     <button class="btn small" onclick="startJob('/api/restore-program-data', {{program: '{p['key']}', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
   </div>
 </div>"""
+                if p["key"] == "appimage-amethyst":
+                    rows += f"""<div class="tnode" style="padding-left:20px">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">🎮</span><span class="tname">Alle Amethyst-Daten</span>
+  <span class="tmeta">Config, Share, Flatpak-Daten und alle Spiele</span>
+</div>
+<div class="tchildren" hidden>
+{amethyst_subtree_html()}
+</div>"""
             prog_html += f"""<div class="tnode" style="padding-left:0">
   <button class="chev" onclick="toggleChildren(this)">▸</button>
   <span class="icon">{group_title.split()[0]}</span><span class="tname">{html.escape(group_title)}</span>
@@ -3074,6 +3197,8 @@ def pc_tree_html():
 </div>"""
             continue
         members = [p for p in PROGRAMS if p["install_type"] == group_key]
+        if group_key == "flatpak" and amethyst_variant != "flatpak":
+            members = [p for p in members if p["key"] != "amethyst"]
         if not members:
             continue
         rows = ""
@@ -3114,16 +3239,30 @@ def pc_tree_html():
 <div class="tchildren" hidden>
 {amethyst_subtree_html()}
 </div>"""
+            if p["key"] == "prism":
+                rows += f"""<div class="tnode" style="padding-left:20px">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">⛏️</span><span class="tname">Minecraft-Instanzen</span>
+  <span class="tmeta">Jede Instanz einzeln wiederherstellbar</span>
+</div>
+<div class="tchildren" hidden>
+{prism_instances_html()}
+</div>"""
             if p["key"] == "obsidian":
                 for v in obsidian_vaults():
-                    rows += f"""<div class="row" style="padding-left:24px">
-  <div class="row-main">
-    <span class="fname">🗂️ {html.escape(v['name'])}</span>
+                    rows += f"""<div class="tnode" style="padding-left:24px; align-items:flex-start">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">🗂️</span>
+  <div style="flex:1; min-width:0"><div class="tname">{html.escape(v['name'])}</div>
     <span class="fmeta">{html.escape(v['path'])} · {v['size']}{' · geöffnet' if v['open'] else ''}</span>
     {desc3_html('Dein Notizen-Vault mit allen Notizen, Plugins und der Arbeitsplatz-Anordnung.', 'Stellt den kompletten Vault wieder her, inkl. Plugins und Einstellungen.', 'Alle Notizen, Plugins, Workspace-Einstellungen und das .obsidian-Verzeichnis.')}
   </div>
-  <div class="row-btns">
-    <button class="btn small" onclick="startJob('/api/restore-sync', {{target: 'obsidian-vault', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
+  <button class="btn small" onclick="startJob('/api/restore-sync', {{target: 'obsidian-vault', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
+</div>
+<div class="tchildren" hidden>
+  <div class="tnode" style="padding-left:40px">
+    <span class="icon">📁</span><span class="tname">Vault-Inhalt</span>
+    <button class="btn small" onclick="browseSync('obsidian-vault', '')">📂 Durchsuchen</button>
   </div>
 </div>"""
         prog_html += f"""<div class="tnode" style="padding-left:0">
