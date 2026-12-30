@@ -37,6 +37,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 from datetime import datetime
@@ -2076,18 +2077,60 @@ def _program_name(key):
         return next((a["name"] for a in dnf_apps() if a["pkg"] == pkg), pkg)
     return None
 
+def funktionstest_progress():
+    """Fortschritt des laufenden Funktionstests (28) aus der
+    Fortschritts-Datei des Tests. Veraltete 'running'-Marken (kein
+    Update seit 10 Min) gelten als abgestürzt."""
+    path = os.path.join(HOME, ".backup-suite-funktionstest-progress.json")
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        return {"running": False, "label": "Noch nie gestartet"}
+    if data.get("running") and datetime.now().timestamp() - data.get("updated", 0) > 600:
+        data["running"] = False
+        data["stale"] = True
+    return data
+
+def start_funktionstest():
+    """Funktionstest losgelöst starten (28). Dry-Run, schreibt nichts
+    außer Fortschritts-Datei + Log. Verweigert bei laufendem Test
+    oder laufendem Suite-Job."""
+    if funktionstest_progress().get("running"):
+        return False, "Funktionstest läuft bereits"
+    with _job_lock:
+        if _job.get("running"):
+            return False, "Es läuft bereits ein Suite-Job — bitte warten"
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                          "_tools", "funktionstest.py")
+    if not os.path.isfile(script):
+        return False, f"Test-Skript fehlt: {script}"
+    log = open(os.path.join(HOME, ".backup-suite-funktionstest.log"), "ab")
+    try:
+        subprocess.Popen([sys.executable, script], stdout=log, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+    except OSError as e:
+        return False, str(e)
+    return True, "Funktionstest gestartet (Dry-Run)"
+
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype="text/html; charset=utf-8"):
+    def _send(self, code, body, ctype="text/html; charset=utf-8", cors=False):
         data = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
         self.wfile.write(data)
 
-    def _json(self, code, obj):
-        self._send(code, json.dumps(obj, indent=2), "application/json; charset=utf-8")
+    def _json(self, code, obj, cors=False):
+        self._send(code, json.dumps(obj, indent=2), "application/json; charset=utf-8", cors=cors)
+
+    def do_OPTIONS(self):
+        self._send(204, b"", cors=True)
 
     def do_GET(self):
         route = urlparse(self.path).path
@@ -2109,6 +2152,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, params)
         elif route == "/api/jobs":
             self._json(200, {"jobs": job_monitor_status()})
+        elif route == "/api/funktionstest-progress":
+            self._json(200, funktionstest_progress(), cors=True)
         elif route == "/api/timer":
             cfg = read_timer(parse_qs(urlparse(self.path).query).get("key", [""])[0])
             if cfg is None:
@@ -2314,6 +2359,9 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/timer-save":
             ok, msg = save_timer(str(payload.get("key", "")), payload)
             self._json(200 if ok else 400, {"ok": ok, "message": msg})
+        elif route == "/api/funktionstest-start":
+            ok, msg = start_funktionstest()
+            self._json(202 if ok else 409, {"ok": ok, "message": msg}, cors=True)
         elif route == "/api/run-now":
             entry = next((j for j in JOB_MONITOR if j["key"] == str(payload.get("key", ""))), None)
             if not entry:

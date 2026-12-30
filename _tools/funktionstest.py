@@ -25,12 +25,32 @@ sys.modules["bs"] = m
 spec.loader.exec_module(m)
 
 BASE = "http://127.0.0.1:8789"
+PROGRESS_FILE = os.path.join(os.path.expanduser("~"),
+                             ".backup-suite-funktionstest-progress.json")
 REPORT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
     os.path.expanduser("~"), "Werkbank", "kicoding", "projekte Hermes AGent",
     "backup-suite", "stages", "20_funktionstest", "output", "report.md")
 
 results = []          # (name, ok, detail)
 failures = []
+
+
+def write_progress(phase, label, current, total, running=True):
+    """Fortschritt atomar in JSON schreiben (28) — Dashboard liest es
+    per /api/funktionstest-progress aus."""
+    try:
+        data = {"phase": phase, "label": label, "current": current,
+                "total": total,
+                "percent": round(100 * current / total, 1) if total else None,
+                "running": running, "updated": time.time(),
+                "passed": sum(1 for _, ok, _ in results if ok),
+                "failed": len(failures)}
+        tmp = PROGRESS_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, PROGRESS_FILE)
+    except OSError:
+        pass
 
 
 def record(name, ok, detail=""):
@@ -73,6 +93,7 @@ def api_test(name, path, payload, expect_fail=False):
         record(name, not st.get("ok"), f"Manuell erwartet, Job ok={st.get('ok')}")
     else:
         record(name, bool(st.get("ok")), f"Job ok={st.get('ok')}")
+    write_progress("Phase 1", "API-Endpunkte", len(results), None)
 
 
 def snapshot():
@@ -200,6 +221,8 @@ def main():
             if (i + 1) % 2000 == 0:
                 print(f"  ZIP {kind}: {i + 1}/{len(entries)} geprüft "
                       f"(ok={phase2['zip_files'][0]}, fail={phase2['zip_files'][1]})", flush=True)
+                write_progress("Phase 2", f"ZIP {kind}", i + 1, len(entries))
+        write_progress("Phase 2", f"ZIP {kind} fertig", len(entries), len(entries))
         record(f"ZIP-Dateien {kind} einzeln", phase2["zip_files"][1] == 0,
                f"{len(entries)} Dateien")
 
@@ -229,16 +252,26 @@ def main():
             for f in fnames:
                 files.append(os.path.normpath(os.path.join(relroot, f)) if relroot != "." else f)
         bad_files, bad_dirs = [], []
+        checked = 0
+        total_sync = len(files) + len(set(dirs))
+        write_progress("Phase 2", f"Sync {t['key']}", 0, total_sync)
         for rel in files:
             if not m.restore_sync_subdirs(t, [rel], dry_run=True):
                 bad_files.append(rel)
+            checked += 1
+            if checked % 2000 == 0:
+                write_progress("Phase 2", f"Sync {t['key']}", checked, total_sync)
         phase2["sync_files"][0 if not bad_files else 1] += len(files) - len(bad_files)
         phase2["sync_files"][1] += len(bad_files)
         for d in sorted(set(dirs)):
             if not m.restore_sync_subdirs(t, [d], dry_run=True):
                 bad_dirs.append(d)
+            checked += 1
+            if checked % 2000 == 0:
+                write_progress("Phase 2", f"Sync {t['key']}", checked, total_sync)
         phase2["sync_dirs"][0 if not bad_dirs else 1] += len(set(dirs)) - len(bad_dirs)
         phase2["sync_dirs"][1] += len(bad_dirs)
+        write_progress("Phase 2", f"Sync {t['key']} fertig", total_sync, total_sync)
         record(f"Sync-Dateien {t['key']} einzeln", not bad_files and not bad_dirs,
                f"{len(files)} Dateien, {len(set(dirs))} Ordner"
                + (f", Fehler Dateien: {bad_files[:5]}" if bad_files else "")
@@ -269,6 +302,7 @@ def main():
         for name, ok, detail in results:
             f.write(f"- {'PASS' if ok else 'FAIL'} {name} {detail}\n")
     print(f"\nFERTIG: {passed}/{total} PASS, {len(failures)} Fehler → {REPORT}", flush=True)
+    write_progress("Fertig", f"{passed}/{total} PASS", total, total, running=False)
     return 0 if not failures else 1
 
 
