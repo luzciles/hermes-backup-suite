@@ -756,6 +756,108 @@ def entry_params(key):
     return None
 
 
+# ---------- Job-Monitor (21): automatische Backups ----------
+
+JOB_MONITOR = [
+    {"key": "hermes-backup", "name": "Hermes-Backup", "script": "hermes-auto-backup.sh",
+     "service": "hermes-backup.service", "timer": "hermes-backup.timer",
+     "desc": "Hermes + System-ZIPs, stündlich (nur bei Änderungen)"},
+    {"key": "werkbank-nextcloud-sync", "name": "Nextcloud-Sync", "script": "werkbank-nextcloud-sync.sh",
+     "service": "werkbank-nextcloud-sync.service", "timer": "werkbank-nextcloud-sync.timer",
+     "desc": "Ordner → Nextcloud, stündlich (nur bei Änderungen)"},
+    {"key": "hermes-zip-mirror", "name": "Zweitkopie (2. Platte)", "script": "hermes-zip-mirror.sh",
+     "service": "hermes-zip-mirror.service", "timer": "hermes-zip-mirror.timer",
+     "desc": "ZIPs auf die zweite Platte, stündlich (nur bei neuen ZIPs)"},
+    {"key": "kicoding-nextcloud-sync", "name": "Kicoding-Sync", "script": "kicoding-nextcloud-sync.sh",
+     "service": "kicoding-nextcloud-sync.service", "timer": "kicoding-nextcloud-sync.timer",
+     "desc": "ICM-Projekte → Nextcloud, täglich 02:00"},
+]
+
+def _sysctl_show(unit, props):
+    try:
+        out = subprocess.run(["systemctl", "--user", "show", unit, "-p", ",".join(props)],
+                             capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return {}
+    res = {}
+    for line in out.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            res[k] = v
+    return res
+
+def _fmt_sysd_time(s):
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})", s or "")
+    if not m:
+        return "—"
+    return f"{m.group(3)}.{m.group(2)}. {m.group(4)}:{m.group(5)}"
+
+def job_monitor_status():
+    jobs = []
+    for j in JOB_MONITOR:
+        svc = _sysctl_show(j["service"], ["ActiveState", "ExecMainStartTimestamp",
+                                          "ExecMainExitTimestamp", "ExecMainStatus"])
+        tim = _sysctl_show(j["timer"], ["NextElapseUSecRealtime", "ActiveState"])
+        running = svc.get("ActiveState") == "active"
+        start, end = svc.get("ExecMainStartTimestamp", ""), svc.get("ExecMainExitTimestamp", "")
+        duration = None
+        try:
+            if start and end:
+                duration = int((datetime.strptime(end[:22], "%a %Y-%m-%d %H:%M:%S")
+                                - datetime.strptime(start[:22], "%a %Y-%m-%d %H:%M:%S")).total_seconds())
+        except Exception:
+            pass
+        status = "läuft" if running else ("Fehler" if svc.get("ExecMainStatus") not in (None, "", "0") else "ok")
+        info = {"key": j["key"], "name": j["name"], "script": j["script"],
+                "desc": j["desc"], "status": status, "running": running,
+                "last": _fmt_sysd_time(start), "duration_s": duration,
+                "next": _fmt_sysd_time(tim.get("NextElapseUSecRealtime", "")),
+                "timer_active": tim.get("ActiveState") == "active", "skipped": False}
+        if j["key"] == "hermes-backup" and os.path.isfile(STATUS_FILE):
+            try:
+                st = json.load(open(STATUS_FILE, encoding="utf-8"))
+                info["skipped"] = bool(st.get("skipped"))
+                if st.get("duration_seconds") is not None:
+                    info["duration_s"] = st["duration_seconds"]
+                if st.get("completed_at"):
+                    info["last"] = str(st["completed_at"])[:16].replace("T", " ")
+                if st.get("status") == "error":
+                    info["status"] = "Fehler"
+            except Exception:
+                pass
+        jobs.append(info)
+    return jobs
+
+SCRIPT_WHITELIST = {j["key"]: os.path.join(HOME, j["script"]) for j in JOB_MONITOR}
+
+def read_script(key):
+    path = SCRIPT_WHITELIST.get(key)
+    if not path or not os.path.isfile(path):
+        return None
+    return {"key": key, "name": os.path.basename(path), "path": path,
+            "content": open(path, encoding="utf-8", errors="replace").read()}
+
+def save_script(key, content):
+    path = SCRIPT_WHITELIST.get(key)
+    if not path:
+        return False, "Unbekanntes Skript"
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(content)
+        r = subprocess.run(["bash", "-n", tmp], capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            os.unlink(tmp)
+            return False, "Syntax-Fehler: " + ((r.stderr.strip().splitlines() or ["?"])[0])
+        bak = path + ".bak-" + datetime.now().strftime("%Y%m%d-%H%M%S")
+        shutil.copy2(path, bak)
+        os.replace(tmp, path)
+        os.chmod(path, 0o755)
+        return True, "Sicherung: " + os.path.basename(bak)
+    except OSError as e:
+        return False, str(e)
+
+
 def job_start(kind, target):
     with _job_lock:
         if _job["running"]:
@@ -1612,6 +1714,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"error": "Unbekannter Eintrag"})
                 return
             self._json(200, params)
+        elif route == "/api/jobs":
+            self._json(200, {"jobs": job_monitor_status()})
+        elif route == "/api/script":
+            s = read_script(parse_qs(urlparse(self.path).query).get("key", [""])[0])
+            if s is None:
+                self._json(400, {"error": "Unbekanntes Skript"})
+            else:
+                self._json(200, s)
         elif route in ("/", "/index.html"):
             self._send(200, render_html())
         else:
@@ -1795,6 +1905,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._start_job("Backup erstellen", label,
                             lambda d: backup_now(d, kind, value), dry_run)
+        elif route == "/api/script-save":
+            ok, msg = save_script(str(payload.get("key", "")), str(payload.get("content", "")))
+            self._json(200 if ok else 400, {"ok": ok, "message": msg})
+        elif route == "/api/run-now":
+            entry = next((j for j in JOB_MONITOR if j["key"] == str(payload.get("key", ""))), None)
+            if not entry:
+                self._json(400, {"error": "Unbekannter Job"})
+                return
+            try:
+                r = subprocess.run(["systemctl", "--user", "start", entry["service"]],
+                                   capture_output=True, text=True, timeout=60)
+                self._json(200 if r.returncode == 0 else 500,
+                           {"ok": r.returncode == 0, "message": r.stderr.strip() or entry["name"]})
+            except Exception as e:
+                self._json(500, {"ok": False, "message": str(e)})
         elif route == "/api/config-save":
             key = str(payload.get("key", ""))
             if not entry_params(key):
@@ -2040,6 +2165,26 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
 @media (max-width: 800px) {{ .navpane {{ width: 64px; min-width: 64px; }} .navnode {{ font-size: 0; text-align: center; }} .navnode::first-letter {{ font-size: 16px; }} }}
 /* ---- Auswahl + Edit-Panel (18) ---- */
 .row.selected, .tnode.selected {{ background: #1a1030; border: 1px solid #8b5cf6; border-radius: 8px; }}
+/* ---- Job-Monitor (21) ---- */
+#jobmonitor {{ background: #0a0a0a; border: 1px solid #1f1f1f; border-radius: 10px; padding: 10px 14px; margin: 0 16px 12px; }}
+.jm-head {{ display: flex; align-items: center; gap: 10px; }}
+.jm-head h2 {{ margin: 0; font-size: 16px; }}
+.jm-updated {{ margin-left: auto; color: #888; font-size: 12px; }}
+.jobcard {{ display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-top: 1px solid #1a1a1a; }}
+.jobcard:first-child {{ border-top: none; }}
+.jc-main {{ flex: 1; min-width: 0; }}
+.jc-name {{ font-weight: 600; }}
+.jc-script {{ color: #888; font-size: 13px; }}
+.jc-meta {{ color: #aaa; font-size: 13px; }}
+.jc-btns {{ display: flex; gap: 8px; flex-shrink: 0; }}
+.badge {{ padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }}
+.badge.ok {{ background: #0d2818; color: #4ade80; }}
+.badge.running {{ background: #1a1030; color: #c4b5fd; }}
+.badge.error {{ background: #2d1212; color: #f87171; }}
+.badge.skipped {{ background: #1f1f1f; color: #aaa; }}
+#script-modal .modal-box.wide {{ width: min(880px, 92vw); }}
+#sm-content {{ width: 100%; min-height: 420px; background: #000; color: #D4D4D4; border: 1px solid #333; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 13px; }}
+.modal-actions {{ display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }}
 #editpanel {{ background: #0a0a0a; border: 1px solid #8b5cf6; border-radius: 10px; padding: 16px; margin-bottom: 16px; }}
 .edit-head {{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }}
 .edit-head h2 {{ margin: 0; }}
@@ -2060,6 +2205,15 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
   <div id="statusbar"><span id="sb-icon">🟢</span><span id="sb-text">Bereit</span><div id="sb-bar-wrap"><div id="sb-bar"></div></div><span id="sb-error"></span></div>
 </header>
 
+<section id="jobmonitor">
+  <div class="jm-head">
+    <button class="chev" onclick="toggleChildren(this)">▾</button>
+    <h2>📊 Job-Monitor — automatische Backups</h2>
+    <span id="jm-updated" class="jm-updated"></span>
+  </div>
+  <div class="tchildren" id="jm-body"><div class="jm-loading">Lade Job-Status …</div></div>
+</section>
+
 <div class="ribbon">
   <div class="tabs">
     <button class="rtab active" id="tab-home" onclick="showTab('home')">Home</button>
@@ -2076,6 +2230,18 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
     </div>
   </div>
   <div class="ribbon-body" id="ribbon-ctx" hidden></div>
+</div>
+
+<div id="script-modal" hidden>
+  <div class="modal-box wide">
+    <h3 id="sm-title">✏️ Skript bearbeiten</h3>
+    <div id="sm-path" class="mono"></div>
+    <textarea id="sm-content" spellcheck="false"></textarea>
+    <div class="modal-actions">
+      <button class="btn small" onclick="closeScriptEditor()">Abbrechen</button>
+      <button class="btn primary" onclick="saveScriptEditor()">💾 Speichern</button>
+    </div>
+  </div>
 </div>
 
 <div id="sudo-modal" hidden>
@@ -2238,6 +2404,68 @@ function buildCtxTab(row) {{
       G('Wiederherstellen', B('↺', 'Wiederherstellen', 'restoreTreePaths(' + Q + 'zip' + Q + ', ' + Q + row.dataset.zip + Q + ', ' + JSON.stringify(paths) + ')')));
   }}
 }}
+
+// ---- Job-Monitor (21): automatische Backups ----
+async function loadJobs() {{
+  try {{
+    const r = await (await fetch('/api/jobs')).json();
+    renderJobs(r.jobs || []);
+    $('jm-updated').textContent = 'aktualisiert ' + new Date().toLocaleTimeString('de-DE');
+  }} catch (e) {{ /* Server noch nicht da */ }}
+}}
+function jmBadge(j) {{
+  if (j.status === 'läuft') return '<span class="badge running">● läuft</span>';
+  if (j.status === 'Fehler') return '<span class="badge error">✘ Fehler</span>';
+  if (j.skipped) return '<span class="badge skipped">⏭ übersprungen (keine Änderung)</span>';
+  return '<span class="badge ok">✓ ok</span>';
+}}
+function jmDur(s) {{
+  if (s === null || s === undefined) return '—';
+  return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+}}
+function renderJobs(jobs) {{
+  $('jm-body').innerHTML = jobs.map(function (j) {{
+    return '<div class="jobcard">' +
+      '<div class="jc-main">' +
+      '<div class="jc-name">' + j.name + ' ' + jmBadge(j) + '</div>' +
+      '<div class="jc-script">' + j.script + ' · ' + j.desc + '</div>' +
+      '<div class="jc-meta">Letzte Ausführung: ' + j.last + ' · Dauer: ' + jmDur(j.duration_s) +
+      ' · Nächster Start: ' + j.next + '</div></div>' +
+      '<div class="jc-btns">' +
+      '<button class="btn small" onclick="openScriptEditor(' + "'" + j.key + "'" + ')">✏️ Bearbeiten</button>' +
+      '<button class="btn small" onclick="runJobNow(' + "'" + j.key + "'" + ', ' + "'" + j.name + "'" + ')">▶ Jetzt ausführen</button>' +
+      '</div></div>';
+  }}).join('');
+}}
+let smKey = null;
+async function openScriptEditor(key) {{
+  const r = await (await fetch('/api/script?key=' + encodeURIComponent(key))).json();
+  if (r.error) {{ alert(r.error); return; }}
+  smKey = key;
+  $('sm-title').textContent = '✏️ ' + r.name + ' bearbeiten';
+  $('sm-path').textContent = r.path;
+  $('sm-content').value = r.content;
+  $('script-modal').hidden = false;
+}}
+function closeScriptEditor() {{ $('script-modal').hidden = true; }}
+async function saveScriptEditor() {{
+  const r = await fetch('/api/script-save', {{ method: 'POST',
+    headers: {{ 'Content-Type': 'application/json' }},
+    body: JSON.stringify({{ key: smKey, content: $('sm-content').value }}) }});
+  const j = await r.json();
+  if (j.ok) {{ closeScriptEditor(); alert('Gespeichert. ' + (j.message || '')); }}
+  else alert(j.message || 'Speichern fehlgeschlagen.');
+}}
+async function runJobNow(key, name) {{
+  if (!confirm(name + ' jetzt ausführen? (echtes Backup, kein Trockenlauf)')) return;
+  const r = await fetch('/api/run-now', {{ method: 'POST',
+    headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify({{ key: key }}) }});
+  const j = await r.json();
+  alert(j.ok ? name + ' gestartet.' : ('Fehler: ' + (j.message || 'unbekannt')));
+  setTimeout(loadJobs, 2000);
+}}
+loadJobs();
+setInterval(loadJobs, 15000);
 
 // ---- Edit-Panel (18): Backup-Parameter wie Veeams Edit-Job ----
 async function openEditPanel(key) {{
