@@ -1027,6 +1027,10 @@ def system_dest(rel):
         return os.path.join(MEMORYCORE_DIR, "tdai-gateway.yaml") if os.path.isdir(MEMORYCORE_DIR) else None
     if rel in ("flatpak-list.txt", "dnf-userinstalled.txt"):
         return None
+    if rel == "configs":
+        return os.path.join(HOME, ".config")
+    if rel == "secrets":
+        return os.path.join(HOME, ".hermes")
     for prefix, base in (("systemd-user/", os.path.join(HOME, ".config", "systemd", "user")),
                          ("scripts/", HOME),
                          ("local-bin/", os.path.join(HOME, ".local", "bin")),
@@ -1038,10 +1042,12 @@ def system_dest(rel):
                          ("nextcloud-client/", os.path.join(HOME, ".config", "Nextcloud")),
                          ("obsidian/", os.path.join(HOME, ".var", "app", "md.obsidian.Obsidian", "config", "obsidian")),
                          ("memorycore-local/", MEMORYCORE_DIR)):
-        if rel.startswith(prefix):
+        if rel == prefix.rstrip("/") or rel.startswith(prefix):
             if prefix == "memorycore-local/" and not os.path.isdir(MEMORYCORE_DIR):
                 return None
-            return os.path.join(base, rel[len(prefix):])
+            return os.path.join(base, rel[len(prefix):]) if rel.startswith(prefix) else base
+    if rel == "browser":
+        return os.path.join(HOME, ".mozilla", "firefox")
     if rel.startswith("browser/"):
         parts = rel.split("/", 2)
         if len(parts) >= 2:
