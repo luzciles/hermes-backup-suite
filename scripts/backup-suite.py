@@ -331,8 +331,88 @@ PROGRAMS = [
      "macht": "Erstellt und lädt die Software für deine Sensoren; die Konfigurationen liegen live in der Nextcloud (Werkbank).",
      "beinhaltet": "Deine ESPHome-Konfigurationen (z. B. Begonie-Licht-Sensor).",
      "status": _prog_esphome_status},
+    {"key": "brave", "name": "Brave Browser", "icon": "🦁",
+     "install_type": "dnf", "root": True,
+     "desc": "Webbrowser (RPM) — Profil mit Lesezeichen, Addons, Verlauf",
+     "data": "Browser-Profil (~/.config/BraveSoftware)",
+     "was": "Ein Webbrowser mit eingebautem Werbeblocker.",
+     "macht": "Wird frisch per dnf installiert; die Daten-Wiederherstellung stellt dein Profil mit Lesezeichen, Addons und Verlauf wieder her.",
+     "beinhaltet": "Dein komplettes Brave-Profil (Lesezeichen, Addons, Verlauf, Einstellungen).",
+     "status": lambda: "installiert" if shutil.which("brave-browser") else "FEHLT"},
+    {"key": "mailcraft", "name": "Mailcraft", "icon": "✉️",
+     "install_type": "dnf", "root": True,
+     "desc": "E-Mail-Client — Konten und Nachrichten-Archive",
+     "data": "Konto-Dateien + Share (~/.local/share/mailcraft)",
+     "was": "Ein E-Mail-Client für deine Postfächer.",
+     "macht": "Wird frisch per dnf installiert; die Daten-Wiederherstellung stellt Konten und Nachrichten-Archive wieder her.",
+     "beinhaltet": "Deine E-Mail-Konten, Nachrichten-Archive und Einstellungen.",
+     "status": lambda: "installiert" if shutil.which("mailcraft") else "FEHLT"},
+    {"key": "librewolf", "name": "LibreWolf", "icon": "🐺",
+     "install_type": "dnf", "root": True,
+     "desc": "Webbrowser (RPM) — Profil mit Lesezeichen, Addons, Verlauf",
+     "data": "Browser-Profil (~/.config/librewolf)",
+     "was": "Ein Firefox-basierter Webbrowser mit starker Privatsphäre.",
+     "macht": "Wird frisch per dnf installiert; die Daten-Wiederherstellung stellt dein Profil mit Lesezeichen, Addons und Verlauf wieder her.",
+     "beinhaltet": "Dein komplettes LibreWolf-Profil (Lesezeichen, Addons, Verlauf, Einstellungen).",
+     "status": lambda: "installiert" if shutil.which("librewolf") else "FEHLT"},
 ]
 PROGRAM_BY_KEY = {p["key"]: p for p in PROGRAMS}
+
+# Generische Flatpak-Programme (23): alle installierten Flatpaks außer den
+# kuratierten (amethyst/prism/obsidian) — frisch aus Flathub, Daten aus der
+# flatpak-data-Kopie in der Nextcloud (inkl. Browser wie Librewolf).
+CURATED_FLATPAK_IDS = {"io.github.Amethyst.ModManager",
+                       "org.prismlauncher.PrismLauncher", "md.obsidian.Obsidian"}
+
+def installed_flatpaks():
+    try:
+        out = subprocess.run(["flatpak", "list", "--app", "--columns=application,name"],
+                             capture_output=True, text=True, timeout=20).stdout
+    except Exception:
+        return []
+    apps = []
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0] and parts[0] not in CURATED_FLATPAK_IDS:
+            apps.append({"id": parts[0], "name": parts[1]})
+    return sorted(apps, key=lambda a: a["name"].lower())
+
+def flatpak_program_entry(app):
+    fid = app["id"]
+    return {"key": f"flatpak-{fid}", "name": app["name"], "icon": "📦",
+            "install_type": "flatpak", "root": False, "flatpak_id": fid,
+            "desc": f"Flatpak-App ({fid})",
+            "data": f"Flatpak-Daten (~/.var/app/{fid})",
+            "was": f"{app['name']} als Flatpak-App.",
+            "macht": "Wird frisch aus Flathub installiert; die Daten-Wiederherstellung stellt Profil, Einstellungen und lokale Dateien wieder her.",
+            "beinhaltet": "Deine Flatpak-Daten (Profil, Einstellungen, lokale Dateien) aus der Nextcloud-Kopie.",
+            "status": (lambda fid=fid: "installiert" if _flatpak_installed(fid) else "FEHLT")}
+
+def _restore_flatpak_data_dir(flatpak_id, dry_run=False):
+    src = os.path.join(NC, "flatpak-data", flatpak_id)
+    dst = os.path.join(HOME, ".var", "app", flatpak_id)
+    if not os.path.isdir(src):
+        job_note(f"  Keine Flatpak-Daten-Kopie für {flatpak_id} ({src})")
+        return False
+    job_note(f"  {src} → {dst}")
+    if dry_run:
+        return True
+    try:
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+        return True
+    except OSError as e:
+        job_note(f"  FEHLER beim Kopieren: {e}")
+        return False
+
+def _install_dnf_package(pkg, dry_run=False, sudo_password=None):
+    if dry_run:
+        job_note(f"DRY-RUN: würde ausführen: sudo -S -p '' dnf install -y {pkg}")
+        return True
+    if not sudo_password:
+        job_note("FEHLER: Root-Passwort fehlt — Installation abgebrochen")
+        return False
+    return run_cmd_stream(["sudo", "-S", "-p", "", "dnf", "install", "-y", pkg],
+                          dry_run, stdin_data=sudo_password) == 0
 
 # AppImages als einzelne Programme (14d): je Programm GitHub-Repo + Beschreibung.
 # repo: owner/name für die GitHub-Releases-API; None = Download-Link manuell (Unsloth).
@@ -703,6 +783,9 @@ PROGRAM_BACKUP = {
     "chatterbox": ("script", _BACKUP_SCRIPT, "System-Backup (Skripte)"),
     "esphome": ("script", _BACKUP_SCRIPT, "System-Backup (Skripte)"),
     "camofox": ("script", _BACKUP_SCRIPT, "System-Backup (Skripte)"),
+    "brave": ("script", _BACKUP_SCRIPT, "System-Backup (Browser-Profil)"),
+    "librewolf": ("sync", "config", "LibreWolf-Profil"),
+    "mailcraft": ("sync", "mailcraft-files,mailcraft-share", "Mailcraft"),
 }
 
 
@@ -752,6 +835,13 @@ def entry_params(key):
         return {**base, "name": HERMES_PLUGINS[key]["name"], "kind": "Hermes-Plugin",
                 "install_type": "hermes-plugin", "data_path": os.path.join(HOME, ".hermes"),
                 "backup_dest": "Hermes-Backup (ZIP)",
+                "schedule": "Stündlich mit Änderungsprüfung"}
+    if key.startswith("flatpak-"):
+        fid = key[len("flatpak-"):]
+        name = next((a["name"] for a in installed_flatpaks() if a["id"] == fid), fid)
+        return {**base, "name": name, "kind": "Programm", "install_type": "flatpak",
+                "data_path": os.path.join(HOME, ".var", "app", fid),
+                "backup_dest": os.path.join(NC, "flatpak-data", fid),
                 "schedule": "Stündlich mit Änderungsprüfung"}
     return None
 
@@ -1171,6 +1261,10 @@ def system_dest(rel):
             return os.path.join(base, rel[len(prefix):]) if rel.startswith(prefix) else base
     if rel == "browser":
         return os.path.join(HOME, ".mozilla", "firefox")
+    if rel == "browser/brave":
+        return os.path.join(HOME, ".config", "BraveSoftware")
+    if rel.startswith("browser/brave/"):
+        return os.path.join(HOME, ".config", "BraveSoftware", rel[len("browser/brave/"):])
     if rel.startswith("browser/"):
         parts = rel.split("/", 2)
         if len(parts) >= 2:
@@ -1576,6 +1670,19 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
     if key == "appimages":
         job_note("  AppImages sind tragbar: Die Datei IST das Programm — Daten-Restore kopiert sie.")
         return True
+    if key.startswith("flatpak-"):
+        fid = key[len("flatpak-"):]
+        if not ensure_flatpak(dry_run, sudo_password):
+            return False
+        if _flatpak_installed(fid):
+            job_note(f"  Flatpak {fid} vorhanden — nichts zu tun.")
+            return True
+        job_note(f"  Flatpak installieren: {fid}")
+        return run_cmd_stream(["flatpak", "install", "-y", fid], dry_run) == 0
+    if key in ("brave", "mailcraft", "librewolf"):
+        pkg = {"brave": "brave-browser", "mailcraft": "mailcraft",
+               "librewolf": "librewolf"}[key]
+        return _install_dnf_package(pkg, dry_run, sudo_password)
     job_note(f"  Unbekanntes Programm: {key}")
     return False
 
@@ -1620,6 +1727,21 @@ def restore_program_data(key, dry_run=False):
         return ok
     if key == "appimages":
         return restore_sync_target(TARGET_BY_KEY["appimages"], dry_run)
+    if key.startswith("flatpak-"):
+        return _restore_flatpak_data_dir(key[len("flatpak-"):], dry_run)
+    if key == "brave":
+        items = scan_zips("system")
+        if not items:
+            job_note("  Kein System-ZIP — Brave-Profil fehlt.")
+            return False
+        return restore_zip_files(items[0]["path"], "system", ["browser/brave/"], dry_run)
+    if key == "mailcraft":
+        ok = True
+        for tkey in ("mailcraft-files", "mailcraft-share"):
+            ok = restore_sync_target(TARGET_BY_KEY[tkey], dry_run) and ok
+        return ok
+    if key == "librewolf":
+        return restore_sync_subdirs(TARGET_BY_KEY["config"], ["librewolf"], dry_run)
     if key in ("corespread", "chatterbox", "esphome"):
         job_note("  Projektordner liegt live in der Nextcloud (Werkbank) — kein separater Daten-Restore nötig.")
         return True
@@ -1919,6 +2041,8 @@ class Handler(BaseHTTPRequestHandler):
             key = str(payload.get("program", "") or payload.get("target", ""))
             if key in PROGRAM_BACKUP:
                 kind, value, label = PROGRAM_BACKUP[key]
+            elif key.startswith("flatpak-"):
+                kind, value, label = "sync", "flatpak-data", key[len("flatpak-"):]
             elif key in TARGET_BY_KEY:
                 kind, value, label = "sync", key, TARGET_BY_KEY[key]["name"]
             else:
@@ -3867,6 +3991,8 @@ def pc_programme_html():
         members = [p for p in PROGRAMS if p["install_type"] == group_key]
         if group_key == "flatpak" and amethyst_variant != "flatpak":
             members = [p for p in members if p["key"] != "amethyst"]
+        if group_key == "flatpak":
+            members = members + [flatpak_program_entry(a) for a in installed_flatpaks()]
         if not members:
             continue
         rows = ""
@@ -3875,7 +4001,7 @@ def pc_programme_html():
                 status = p["status"]()
             except Exception:
                 status = "unbekannt"
-            has_subtree = p["key"] in ("hermes", "amethyst", "prism")
+            has_subtree = p["key"] in ("hermes", "amethyst", "prism", "obsidian")
             chev = ('<button class="chev" onclick="toggleChildren(this)">▸</button> '
                     if has_subtree else "")
             rows += f"""<div class="row" data-kind="program" data-key="{p['key']}" data-root="{str(p.get('root', False)).lower()}" data-update="{str(bool(p.get('update'))).lower()}">
@@ -3901,20 +4027,18 @@ def pc_programme_html():
   ' <span class="tmeta">Jede Instanz einzeln wiederherstellbar</span></div>') + prism_instances_html()}
 </div>"""
             if p["key"] == "obsidian":
-                for v in obsidian_vaults():
-                    rows += f"""<div class="tnode" data-kind="sync" data-key="obsidian-vault" style="padding-left:24px; align-items:flex-start">
-  <button class="chev" onclick="toggleChildren(this)">▸</button>
+                vault_rows = "".join(
+                    f"""<div class="tnode" data-kind="sync" data-key="obsidian-vault" style="padding-left:24px; align-items:flex-start">
   <span class="icon">🗂️</span>
   <div style="flex:1; min-width:0"><div class="tname">{html.escape(v['name'])}</div>
     <span class="fmeta">{html.escape(v['path'])} · {v['size']}{' · geöffnet' if v['open'] else ''}</span>
     {desc3_html('Dein Notizen-Vault mit allen Notizen, Plugins und der Arbeitsplatz-Anordnung.', 'Stellt den kompletten Vault wieder her, inkl. Plugins und Einstellungen.', 'Alle Notizen, Plugins, Workspace-Einstellungen und das .obsidian-Verzeichnis.')}
   </div>
-</div>
-<div class="tchildren" hidden>
-  <div class="tnode" style="padding-left:40px">
-    <span class="icon">📁</span><span class="tname">Vault-Inhalt</span>
-    <button class="btn small" onclick="browseSync('obsidian-vault', '')">📂 Durchsuchen</button>
-  </div>
+</div>""" for v in obsidian_vaults())
+                rows += f"""<div class="tchildren" hidden>
+<div class="tnode" style="padding-left:20px"><span class="icon">🗂️</span><span class="tname">Vaults</span>
+ <span class="tmeta">Jeder Vault einzeln wiederherstellbar</span></div>
+{vault_rows}
 </div>"""
         prog_html += f"""<div class="tnode" style="padding-left:0">
   <button class="chev" onclick="toggleChildren(this)">▸</button>

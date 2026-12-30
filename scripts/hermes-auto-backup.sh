@@ -96,7 +96,7 @@ system_inputs_changed() {
         "$HOME/.config/kdeglobals" "$HOME/.config/plasmashellrc" "$HOME/.config/konsolerc" \
         "$HOME/.config/dolphinrc" "$HOME/.config/kscreenlockerrc" \
         "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0" \
-        "$HOME/.config/Nextcloud" "$HOME/.mozilla/firefox" \
+        "$HOME/.config/Nextcloud" "$HOME/.mozilla/firefox" "$HOME/.config/BraveSoftware" \
         "$HOME/.var/app/md.obsidian.Obsidian/config" \
         "$HOME/Werkbank/tencentdb-agent-memory/repo/MemoryCore"
 }
@@ -379,6 +379,11 @@ for prof in "$HOME"/.mozilla/firefox/*.default* "$HOME"/.mozilla/firefox/*.herme
         [ -f "$prof/$f" ] && cp -p "$prof/$f" "$STAGE_DIR/browser/$(basename "$prof")/" 2>/dev/null || true
     done
 done
+if [ -d "$HOME/.config/BraveSoftware" ]; then
+    mkdir -p "$STAGE_DIR/browser/brave"
+    rsync -a --exclude 'Singleton*' --exclude 'Lock' --exclude 'Running Chrome Version' \
+        "$HOME/.config/BraveSoftware/" "$STAGE_DIR/browser/brave/" 2>/dev/null || true
+fi
 if [ -d "$HOME/.var/app/md.obsidian.Obsidian/config/obsidian" ]; then
     rsync -a --exclude Cache --exclude 'Code Cache' --exclude blob_storage --exclude 'Singleton*' \
         "$HOME/.var/app/md.obsidian.Obsidian/config/obsidian/" "$STAGE_DIR/obsidian/" 2>/dev/null || true
