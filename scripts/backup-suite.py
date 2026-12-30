@@ -2620,11 +2620,11 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
 
 <section id="jobmonitor">
   <div class="jm-head">
-    <button class="chev" onclick="toggleChildren(this)">▾</button>
+    <button class="chev" onclick="toggleChildren(this)">▸</button>
     <h2>📊 Job-Monitor — automatische Backups</h2>
     <span id="jm-updated" class="jm-updated"></span>
   </div>
-  <div class="tchildren" id="jm-body"><div class="jm-loading">Lade Job-Status …</div></div>
+  <div class="tchildren" id="jm-body" hidden><div class="jm-loading">Lade Job-Status …</div></div>
 </section>
 
 <div class="ribbon">
@@ -4405,7 +4405,7 @@ def pc_programme_html():
   <span class="icon">{group_title.split()[0]}</span><span class="tname">{html.escape(group_title)}</span>
   <span class="tmeta">{html.escape(group_desc)} · {len(APPIMAGE_PROGRAMS)} Programme</span>
 </div>
-<div class="tchildren">
+<div class="tchildren" hidden>
 {rows}
 </div>"""
             continue
@@ -4468,7 +4468,7 @@ def pc_programme_html():
   <span class="icon">{group_title.split()[0]}</span><span class="tname">{html.escape(group_title)}</span>
   <span class="tmeta">{html.escape(group_desc)} · {len(members)} Programme</span>
 </div>
-<div class="tchildren">
+<div class="tchildren" hidden>
 {rows}
 </div>"""
     return prog_html
