@@ -2033,7 +2033,7 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
 @media (max-width: 1100px) {{ .detailpane {{ display: none; }} }}
 @media (max-width: 800px) {{ .navpane {{ width: 64px; min-width: 64px; }} .navnode {{ font-size: 0; text-align: center; }} .navnode::first-letter {{ font-size: 16px; }} }}
 /* ---- Auswahl + Edit-Panel (18) ---- */
-.row.selected {{ background: #1a1030; border: 1px solid #8b5cf6; border-radius: 8px; }}
+.row.selected, .tnode.selected {{ background: #1a1030; border: 1px solid #8b5cf6; border-radius: 8px; }}
 #editpanel {{ background: #0a0a0a; border: 1px solid #8b5cf6; border-radius: 10px; padding: 16px; margin-bottom: 16px; }}
 .edit-head {{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }}
 .edit-head h2 {{ margin: 0; }}
@@ -2174,12 +2174,12 @@ function setCtxTab(title, groupsHtml) {{
 }}
 // Klick auf eine Zeile (nicht auf Buttons) -> Markierung + Detail-Pane + kontextuelles Ribbon
 document.addEventListener('click', (e) => {{
-  if (e.target.closest('button, a, input, summary, .chev, .tnode')) return;
-  const row = e.target.closest('.row');
+  if (e.target.closest('button, a, input, summary, .chev')) return;
+  const row = e.target.closest('.row[data-kind], .tnode[data-kind]');
   if (!row) return;
-  document.querySelectorAll('.row.selected').forEach(r => r.classList.remove('selected'));
+  document.querySelectorAll('.row.selected, .tnode.selected').forEach(r => r.classList.remove('selected'));
   row.classList.add('selected');
-  const nameEl = row.querySelector('.fname');
+  const nameEl = row.querySelector('.fname, .tname');
   const metaEl = row.querySelector('.fmeta');
   const desc = row.querySelector('.desc3');
   let html = '<h3>Details</h3>';
@@ -2187,23 +2187,45 @@ document.addEventListener('click', (e) => {{
   if (metaEl) html += '<div class="dp-meta">' + metaEl.textContent.trim() + '</div>';
   if (desc) html += desc.innerHTML;
   $('detailpane').innerHTML = html;
-  const oc = [...row.querySelectorAll('button')].map(b => b.getAttribute('onclick') || '').join(' ');
-  const Q = "'";
-  if (oc.includes('installProgram')) {{
-    const key = oc.split("installProgram('")[1].split("'")[0];
-    setCtxTab('Programm',
-      '<div class="rgroup"><button class="rbtn" onclick="installProgram(' + Q + key + Q + ', false, false)"><span class="ricon">📥</span>Programm installieren</button><div class="rlabel">Installation</div></div>' +
-      '<div class="rgroup"><button class="rbtn" onclick="startJob(' + Q + '/api/restore-program-data' + Q + ', {{program: ' + Q + key + Q + ', dry_run: dryRun()}})"><span class="ricon">💾</span>Daten wiederherstellen</button><div class="rlabel">Daten</div></div>' +
-      '<div class="rgroup"><button class="rbtn" onclick="startJob(' + Q + '/api/backup-now' + Q + ', {{program: ' + Q + key + Q + ', dry_run: dryRun()}})"><span class="ricon">🛡️</span>Backup erstellen</button><div class="rlabel">Backup</div></div>' +
-      '<div class="rgroup"><button class="rbtn" onclick="openEditPanel(' + Q + key + Q + ')"><span class="ricon">✏️</span>Einstellungen</button><div class="rlabel">Edit</div></div>');
-  }} else if (oc.includes('/api/restore-sync')) {{
-    const key = oc.split("target: '")[1].split("'")[0];
-    setCtxTab('Ordner',
-      '<div class="rgroup"><button class="rbtn" onclick="startJob(' + Q + '/api/restore-sync' + Q + ', {{target: ' + Q + key + Q + ', dry_run: dryRun()}})"><span class="ricon">💾</span>Daten wiederherstellen</button><div class="rlabel">Wiederherstellen</div></div>' +
-      '<div class="rgroup"><button class="rbtn" onclick="startJob(' + Q + '/api/backup-now' + Q + ', {{target: ' + Q + key + Q + ', dry_run: dryRun()}})"><span class="ricon">🛡️</span>Backup erstellen</button><div class="rlabel">Backup</div></div>' +
-      '<div class="rgroup"><button class="rbtn" onclick="openEditPanel(' + Q + key + Q + ')"><span class="ricon">✏️</span>Einstellungen</button><div class="rlabel">Edit</div></div>');
-  }}
+  buildCtxTab(row);
 }});
+
+function buildCtxTab(row) {{
+  const Q = "'";
+  const kind = row.dataset.kind;
+  const key = row.dataset.key || '';
+  const G = (label, btns) => '<div class="rgroup">' + btns + '<div class="rlabel">' + label + '</div></div>';
+  const B = (icon, text, onclick) => '<button class="rbtn" onclick="' + onclick + '"><span class="ricon">' + icon + '</span>' + text + '</button>';
+  if (kind === 'program') {{
+    let install = G('Installation', B('📥', 'Programm installieren', 'installProgram(' + Q + key + Q + ', ' + (row.dataset.root === 'true') + ', false)'));
+    if (row.dataset.update === 'true') install += G('Update', B('⬆️', 'Update', 'installProgram(' + Q + key + Q + ', false, true)'));
+    setCtxTab('Programm',
+      install +
+      G('Daten', B('💾', 'Daten wiederherstellen', 'startJob(' + Q + '/api/restore-program-data' + Q + ', {{program: ' + Q + key + Q + ', dry_run: dryRun()}})')) +
+      G('Backup', B('🛡️', 'Backup erstellen', 'startJob(' + Q + '/api/backup-now' + Q + ', {{program: ' + Q + key + Q + ', dry_run: dryRun()}})')) +
+      G('Edit', B('✏️', 'Einstellungen', 'openEditPanel(' + Q + key + Q + ')')));
+  }} else if (kind === 'instance') {{
+    setCtxTab('Minecraft-Instanz',
+      G('Wiederherstellen', B('💾', 'Diese Instanz wiederherstellen', 'startJob(' + Q + '/api/restore-sync-subdirs' + Q + ', {{target: ' + Q + 'prism' + Q + ', subdirs: [' + Q + 'PrismLauncher/instances/' + row.dataset.instance + Q + '], dry_run: dryRun()}})')) +
+      G('Backup', B('🛡️', 'Backup erstellen', 'startJob(' + Q + '/api/backup-now' + Q + ', {{target: ' + Q + 'prism' + Q + ', dry_run: dryRun()}})')) +
+      G('Edit', B('✏️', 'Einstellungen', 'openEditPanel(' + Q + 'prism' + Q + ')')));
+  }} else if (kind === 'game') {{
+    setCtxTab('Spiel',
+      G('Wiederherstellen', B('💾', 'Dieses Spiel wiederherstellen', 'startJob(' + Q + '/api/restore-sync-subdirs' + Q + ', {{target: ' + Q + 'games' + Q + ', subdirs: [' + Q + row.dataset.game + Q + '], dry_run: dryRun()}})')) +
+      G('Backup', B('🛡️', 'Backup erstellen', 'startJob(' + Q + '/api/backup-now' + Q + ', {{target: ' + Q + 'games' + Q + ', dry_run: dryRun()}})')) +
+      G('Edit', B('✏️', 'Einstellungen', 'openEditPanel(' + Q + 'games' + Q + ')')));
+  }} else if (kind === 'sync') {{
+    setCtxTab('Ordner',
+      G('Wiederherstellen', B('💾', 'Daten wiederherstellen', 'startJob(' + Q + '/api/restore-sync' + Q + ', {{target: ' + Q + key + Q + ', dry_run: dryRun()}})')) +
+      G('Backup', B('🛡️', 'Backup erstellen', 'startJob(' + Q + '/api/backup-now' + Q + ', {{target: ' + Q + key + Q + ', dry_run: dryRun()}})')) +
+      G('Inhalt', B('📂', 'Durchsuchen', 'browseSync(' + Q + key + Q + ', ' + Q + Q + ')')) +
+      G('Edit', B('✏️', 'Einstellungen', 'openEditPanel(' + Q + key + Q + ')')));
+  }} else if (kind === 'zip') {{
+    const paths = JSON.parse(row.dataset.paths || '[]');
+    setCtxTab('Backup-Inhalt',
+      G('Wiederherstellen', B('↺', 'Wiederherstellen', 'restoreTreePaths(' + Q + 'zip' + Q + ', ' + Q + row.dataset.zip + Q + ', ' + JSON.stringify(paths) + ')')));
+  }}
+}}
 
 // ---- Edit-Panel (18): Backup-Parameter wie Veeams Edit-Job ----
 async function openEditPanel(key) {{
@@ -2682,7 +2704,8 @@ function groupHeader(icon, name, count, depth, childrenHtml, groupCheck, desc, r
 }}
 
 function toggleChildren(btn) {{
-  const box = btn.parentElement.nextElementSibling;
+  const host = btn.closest('.tnode, .row');
+  const box = host ? host.nextElementSibling : btn.parentElement.nextElementSibling;
   if (!box || !box.classList.contains('tchildren')) return;
   box.hidden = !box.hidden;
   btn.textContent = box.hidden ? '▸' : '▾';
@@ -3346,7 +3369,7 @@ EXPLAIN = {
 <p><b>Wie läuft das?</b> Jede Stunde schaut der PC nach: „Hat sich etwas geändert?" Nur wenn sich etwas geändert hat, wird etwas kopiert. Wenn nichts Neues ist, passiert gar nichts. Die Kopie ist also immer aktuell — anders als die ZIP-Backups, die nur ein Foto zu einem bestimmten Zeitpunkt sind.</p>
 <p><b>Warum ist das nützlich?</b> Wenn der PC kaputt geht oder du einen neuen kaufst, liegen deine Daten trotzdem noch in der Nextcloud. Du holst sie einfach zurück — einzeln oder komplett. Und weil die Kopie immer aktuell ist, verlierst du höchstens die Arbeit der letzten Stunde.</p>""",
     "programme": """<p><b>Was ist das?</b> Hier stehen alle Programme auf diesem PC — sortiert nach der Art, wie sie installiert werden (Flatpak, AppImage, pip …).</p>
-<p><b>Die zwei Buttons:</b> <b>„Programm frisch installieren"</b> holt die neueste Version direkt aus dem Internet — nie ein altes Paket aus dem Backup. <b>„Daten wiederherstellen"</b> holt nur deine eigenen Daten zurück (Einstellungen, Profile, Notizen). Hermes hat zusätzlich einen <b>Update</b>-Schalter.</p>
+<p><b>So benutzt du es:</b> Klicke auf ein Programm — es wird violett markiert und oben erscheint das Menü: <b>Programm installieren</b> holt die neueste Version direkt aus dem Internet, <b>Daten wiederherstellen</b> holt nur deine eigenen Daten zurück (Einstellungen, Profile, Notizen), <b>Backup erstellen</b> sichert nur dieses Programm, <b>Einstellungen</b> regelt Backup-Zeit und Speicherort. Hermes hat zusätzlich einen <b>Update</b>-Schalter. Unterprogramme (z. B. Minecraft-Instanzen) klappst du mit dem Pfeil direkt unter dem Programm auf.</p>
 <p><b>Unten bei „Daten"</b> findest du die Ordner, wie du sie im Dateimanager siehst — nur gesicherte Inhalte lassen sich wiederherstellen.</p>""",
     "mirror": """<p><b>Was ist das?</b> Eine zweite Kopie aller ZIP-Backups auf einer zweiten Festplatte im PC. Die erste Kopie liegt in der Nextcloud — diese zweite Kopie liegt zusätzlich auf der zweiten Platte, falls die erste mal nicht erreichbar ist.</p>
 <p><b>Wie läuft das?</b> Stündlich wird geprüft, ob es neue Backups gibt. Nur wenn es neue gibt, werden sie auf die zweite Platte kopiert.</p>""",
@@ -3418,42 +3441,37 @@ def hermes_subtree_html():
             rows += f"""<div class="tnode" style="padding-left:20px"><span class="icon">{c['icon']}</span><span class="tname">{html.escape(c['title'])}</span><span class="tmeta">kein Hermes-Backup vorhanden</span></div>{desc3_html(c.get('was'), c.get('macht'), c.get('beinhaltet'))}"""
             continue
         arr = _cat_arr(c["paths"])
-        rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+        rows += f"""<div class="tnode" data-kind="zip" data-zip="{html.escape(hz, quote=True)}" data-paths='{json.dumps(c["paths"], ensure_ascii=False)}' style="padding-left:20px; align-items:flex-start">
   <button class="chev" onclick="expandCategory(this, '{html.escape(hz, quote=True)}', {arr}, '{c.get('expand', '')}', '{c.get('catalog', '')}')">▸</button>
   <span class="icon">{c['icon']}</span>
   <div style="flex:1; min-width:0"><div class="tname">{html.escape(c['title'])}</div>{desc3_html(c.get('was'), c.get('macht'), c.get('beinhaltet'))}</div>
-  <button class="btn small" onclick="restoreTreePaths('zip', '{html.escape(hz, quote=True)}', {arr})">↺ Wiederherstellen</button>
 </div><div class="tchildren" hidden></div>"""
     # Gateway & Code-Patches (System-ZIP)
     if sz:
         arr = _cat_arr(["tdai-gateway.yaml", "memorycore-local/"])
-        rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+        rows += f"""<div class="tnode" data-kind="zip" data-zip="{html.escape(sz, quote=True)}" data-paths='["tdai-gateway.yaml", "memorycore-local/"]' style="padding-left:20px; align-items:flex-start">
   <button class="chev" onclick="expandCategory(this, '{html.escape(sz, quote=True)}', {arr}, 'memorycore-local/', '')">▸</button>
   <span class="icon">🔧</span>
   <div style="flex:1; min-width:0"><div class="tname">Gateway &amp; Code-Patches</div>{desc3_html('Die Verbindung zum Speicher (Gateway) plus die nötigen Korrekturen am Code.', 'Stellt Gateway-Config und Code-Patches wieder her, damit die Erinnerungen laufen.', 'tdai-gateway.yaml und memorycore-local/ (lokale Patches).')}</div>
-  <button class="btn small" onclick="restoreTreePaths('zip', '{html.escape(sz, quote=True)}', {arr})">↺ Wiederherstellen</button>
 </div><div class="tchildren" hidden></div>"""
     else:
         rows += '<div class="tnode" style="padding-left:20px"><span class="icon">🔧</span><span class="tname">Gateway &amp; Code-Patches</span><span class="tmeta">kein System-Backup vorhanden</span></div>'
     # WebUI (WebUI-ZIP)
     if wz:
         arr = _cat_arr(["hermes-webui/"])
-        rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+        rows += f"""<div class="tnode" data-kind="zip" data-zip="{html.escape(wz, quote=True)}" data-paths='["hermes-webui/"]' style="padding-left:20px; align-items:flex-start">
   <button class="chev" onclick="expandCategory(this, '{html.escape(wz, quote=True)}', {arr}, 'hermes-webui/', '')">▸</button>
   <span class="icon">🌐</span>
   <div style="flex:1; min-width:0"><div class="tname">WebUI</div>{desc3_html('Die Web-Oberfläche, über die du Hermes im Browser nutzt.', 'Stellt Quellcode und Einstellungen der WebUI wieder her.', 'hermes-webui Quellcode, Config und Start-Skripte.')}</div>
-  <button class="btn small" onclick="restoreTreePaths('zip', '{html.escape(wz, quote=True)}', {arr})">↺ Wiederherstellen</button>
 </div><div class="tchildren" hidden></div>"""
     else:
         rows += '<div class="tnode" style="padding-left:20px"><span class="icon">🌐</span><span class="tname">WebUI</span><span class="tmeta">kein WebUI-Backup vorhanden</span></div>'
     # Camofox: Hermes-Plugin/Skill (Anti-Detect-Browser)
     camo_status = _prog_camofox_status()
-    rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+    rows += f"""<div class="tnode" data-kind="program" data-key="camofox" data-root="false" style="padding-left:20px; align-items:flex-start">
   <span class="icon">🥷</span>
   <div style="flex:1; min-width:0"><div class="tname">Camofox (Plugin)</div>{desc3_html('Ein Browser, der Webseiten so besucht, als wärst du ein normaler Besucher — für Recherchen, die sonst blockiert werden.', 'Sucht im Internet und holt Seiteninhalte für Hermes; frisch installieren lädt das camoufox-Paket aus dem Internet.', 'Das Such-Skript camofox_search (aus System-ZIP) und die Browser-Einstellungen.')}</div>
   <span class="tmeta">{html.escape(camo_status)}</span>
-  <button class="btn small" onclick="installProgram('camofox', false, false)">📥 Programm frisch installieren</button>
-  <button class="btn small" onclick="startJob('/api/restore-program-data', {{program: 'camofox', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
 </div>"""
     return rows
 
@@ -3463,11 +3481,10 @@ def amethyst_subtree_html():
     rows = ""
     for key in ("amethyst-config", "amethyst-share", "amethyst-flatpak"):
         t = TARGET_BY_KEY[key]
-        rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+        rows += f"""<div class="tnode" data-kind="sync" data-key="{t['key']}" style="padding-left:20px; align-items:flex-start">
   <button class="chev" onclick="toggleTree('sync', '{t['key']}')">▸</button>
   <span class="icon">📁</span>
   <div style="flex:1; min-width:0"><div class="tname">{html.escape(t['name'])}</div>{desc3_html(t.get('was'), t.get('macht'), t.get('beinhaltet'))}</div>
-  <button class="btn small" onclick="startJob('/api/restore-sync', {{target: '{t['key']}', dry_run: dryRun()}})">↺ Wiederherstellen</button>
 </div><div class="tree" id="tree-sync-{re.sub(r'[^a-zA-Z0-9]', '_', t['key'])}" hidden></div>"""
     # Games: live aus dem Sync-Quellordner lesen
     games_dir = TARGET_BY_KEY["games"]["src"]
@@ -3478,18 +3495,16 @@ def amethyst_subtree_html():
     game_rows = ""
     for g in games:
         gpath = os.path.join(games_dir, g)
-        game_rows += f"""<div class="tnode" style="padding-left:40px; align-items:flex-start">
+        game_rows += f"""<div class="tnode" data-kind="game" data-key="games" data-game="{html.escape(g, quote=True)}" style="padding-left:40px; align-items:flex-start">
   <button class="chev" onclick="expandNode(this, 'sync', 'games', '{html.escape(g, quote=True)}')">▸</button>
   <span class="icon">🎮</span>
   <div style="flex:1; min-width:0"><div class="tname">{html.escape(g)}</div>{desc3_html(f"Das gemoddete Mod-Profil für das Spiel {g} — mit allen aktiven Mods und Einstellungen.", 'Stellt nur dieses Spiel wieder her: Mods, Profile und Einstellungen.', 'Mods, Profile, Deploy-Status und Einstellungen für ' + g + '.')}</div>
   <span class="tmeta">{disk_size(gpath)}</span>
-  <button class="btn small" onclick="startJob('/api/restore-sync-subdirs', {{target: 'games', subdirs: ['{html.escape(g, quote=True)}'], dry_run: dryRun()}})">↺ Wiederherstellen</button>
 </div><div class="tchildren" hidden></div>"""
-    rows += f"""<div class="tnode" style="padding-left:20px">
+    rows += f"""<div class="tnode" data-kind="sync" data-key="games" style="padding-left:20px">
   <button class="chev" onclick="toggleChildren(this)">▸</button>
   <span class="icon">🎮</span><span class="tname">Games</span>
   <span class="tmeta">{len(games)} Spiele · Mod-Profile mit aktiven Mods und Settings</span>
-  <button class="btn small" onclick="startJob('/api/restore-sync', {{target: 'games', dry_run: dryRun()}})">↺ Alle Spiele wiederherstellen</button>
 </div>
 <div class="tchildren" hidden>{game_rows or '<div class="empty">Keine Spiele gefunden.</div>'}</div>"""
     return rows
@@ -3522,10 +3537,9 @@ def prism_instances_html():
     rows = ""
     for name in sorted(d for d in os.listdir(idir)
                        if os.path.isdir(os.path.join(idir, d))):
-        rows += f"""<div class="tnode" style="padding-left:40px; align-items:flex-start">
+        rows += f"""<div class="tnode" data-kind="instance" data-key="prism" data-instance="{html.escape(name, quote=True)}" style="padding-left:40px; align-items:flex-start">
   <span class="icon">⛏️</span>
   <div style="flex:1; min-width:0"><div class="tname">{html.escape(name)}</div>{desc3_html('Eine Minecraft-Instanz mit eigener Version, Mods und gespeicherter Welt.', 'Stellt nur diese Instanz wieder her.', 'Version, Mods, Einstellungen und gespeicherte Welt von ' + name + '.')}</div>
-  <button class="btn small" onclick="startJob('/api/restore-sync-subdirs', {{target: 'prism', subdirs: ['PrismLauncher/instances/{html.escape(name, quote=True)}'], dry_run: dryRun()}})">↺ Wiederherstellen</button>
 </div>"""
     return rows or '<div class="empty">Keine Instanzen gefunden.</div>'
 
@@ -3541,28 +3555,21 @@ def pc_programme_html():
                 if p["key"] == "appimage-amethyst" and amethyst_variant == "flatpak":
                     continue  # Amethyst nur einmal: Flatpak ist die aktuelle Art
                 status = _prog_appimage_status(p["match"])
-                gh = (f'<a class="btn small" href="https://github.com/{html.escape(p["repo"])}" target="_blank" rel="noopener">🔗 GitHub</a>'
-                      if p.get("repo") else
-                      '<a class="btn small" href="https://unsloth.ai/download/linux" target="_blank" rel="noopener">🔗 Download</a>')
-                rows += f"""<div class="row">
+                rows += f"""<div class="row" data-kind="program" data-key="{p['key']}" data-root="false">
   <div class="row-main">
-    <span class="fname"><span class="icon">{p.get('icon', '📦')}</span> {html.escape(p['name'])}</span>
+    <span class="fname">{'<button class="chev" onclick="toggleChildren(this)">▸</button>' if p['key'] == 'appimage-amethyst' else ''}<span class="icon">{p.get('icon', '📦')}</span> {html.escape(p['name'])} <a href="https://github.com/{html.escape(p['repo'])}" target="_blank" rel="noopener" class="ghl">🔗 GitHub</a></span>
     <span class="fmeta">{html.escape(p.get('desc', ''))} · {html.escape(status)}</span>
     {desc3_html(p.get('was'), p.get('macht'), p.get('beinhaltet'))}
   </div>
-  <div class="row-btns">
-    {gh}
-    <button class="btn small" onclick="installProgram('{p['key']}', false, false)">📥 Programm frisch installieren</button>
-    <button class="btn small" onclick="startJob('/api/restore-program-data', {{program: '{p['key']}', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
+</div>""" if p.get("repo") else f"""<div class="row" data-kind="program" data-key="{p['key']}" data-root="false">
+  <div class="row-main">
+    <span class="fname">{'<button class="chev" onclick="toggleChildren(this)">▸</button>' if p['key'] == 'appimage-amethyst' else ''}<span class="icon">{p.get('icon', '📦')}</span> {html.escape(p['name'])} <a href="https://unsloth.ai/download/linux" target="_blank" rel="noopener" class="ghl">🔗 Download</a></span>
+    <span class="fmeta">{html.escape(p.get('desc', ''))} · {html.escape(status)}</span>
+    {desc3_html(p.get('was'), p.get('macht'), p.get('beinhaltet'))}
   </div>
 </div>"""
                 if p["key"] == "appimage-amethyst":
-                    rows += f"""<div class="tnode" style="padding-left:20px">
-  <button class="chev" onclick="toggleChildren(this)">▸</button>
-  <span class="icon">🎮</span><span class="tname">Alle Amethyst-Daten</span>
-  <span class="tmeta">Config, Share, Flatpak-Daten und alle Spiele</span>
-</div>
-<div class="tchildren" hidden>
+                    rows += f"""<div class="tchildren" hidden>
 {amethyst_subtree_html()}
 </div>"""
             prog_html += f"""<div class="tnode" style="padding-left:0">
@@ -3585,57 +3592,40 @@ def pc_programme_html():
                 status = p["status"]()
             except Exception:
                 status = "unbekannt"
-            upd = ('<button class="btn small" onclick="installProgram(\'' + p["key"] +
-                   '\', false, true)">⬆️ Update</button>') if p.get("update") else ""
-            rows += f"""<div class="row">
+            has_subtree = p["key"] in ("hermes", "amethyst", "prism")
+            chev = ('<button class="chev" onclick="toggleChildren(this)">▸</button> '
+                    if has_subtree else "")
+            rows += f"""<div class="row" data-kind="program" data-key="{p['key']}" data-root="{str(p.get('root', False)).lower()}" data-update="{str(bool(p.get('update'))).lower()}">
   <div class="row-main">
-    <span class="fname"><span class="icon">{p.get('icon', '🧩')}</span> {html.escape(p['name'])}</span>
+    <span class="fname">{chev}<span class="icon">{p.get('icon', '🧩')}</span> {html.escape(p['name'])}</span>
     <span class="fmeta">{html.escape(p.get('desc', ''))} · Daten: {html.escape(p.get('data', ''))} · {html.escape(status)}</span>
     {desc3_html(p.get('was'), p.get('macht'), p.get('beinhaltet'))}
   </div>
-  <div class="row-btns">
-    <button class="btn small" onclick="installProgram('{p['key']}', {str(p.get('root', False)).lower()}, false)">📥 Programm frisch installieren</button>
-    {upd}
-    <button class="btn small" onclick="startJob('/api/restore-program-data', {{program: '{p['key']}', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
-  </div>
 </div>"""
             if p["key"] == "hermes":
-                rows += f"""<div class="tnode" style="padding-left:20px">
-  <button class="chev" onclick="toggleChildren(this)">▸</button>
-  <span class="icon">🧠</span><span class="tname">Alle Hermes-Daten</span>
-  <span class="tmeta">Erinnerungen, Sessions, Skills, Plugins, Aufgaben, Systemdaten, Gateway, WebUI</span>
-</div>
-<div class="tchildren" hidden>
-{hermes_subtree_html()}
+                rows += f"""<div class="tchildren" hidden>
+{('<div class="tnode" style="padding-left:20px"><span class="icon">🧠</span><span class="tname">Alle Hermes-Daten</span>'
+  ' <span class="tmeta">Erinnerungen, Sessions, Skills, Plugins, Aufgaben, Systemdaten, Gateway, WebUI</span></div>') + hermes_subtree_html()}
 </div>"""
             if p["key"] == "amethyst":
-                rows += f"""<div class="tnode" style="padding-left:20px">
-  <button class="chev" onclick="toggleChildren(this)">▸</button>
-  <span class="icon">🎮</span><span class="tname">Alle Amethyst-Daten</span>
-  <span class="tmeta">Config, Share, Flatpak-Daten und alle Spiele</span>
-</div>
-<div class="tchildren" hidden>
-{amethyst_subtree_html()}
+                rows += f"""<div class="tchildren" hidden>
+{('<div class="tnode" style="padding-left:20px"><span class="icon">🎮</span><span class="tname">Alle Amethyst-Daten</span>'
+  ' <span class="tmeta">Config, Share, Flatpak-Daten und alle Spiele</span></div>') + amethyst_subtree_html()}
 </div>"""
             if p["key"] == "prism":
-                rows += f"""<div class="tnode" style="padding-left:20px">
-  <button class="chev" onclick="toggleChildren(this)">▸</button>
-  <span class="icon">⛏️</span><span class="tname">Minecraft-Instanzen</span>
-  <span class="tmeta">Jede Instanz einzeln wiederherstellbar</span>
-</div>
-<div class="tchildren" hidden>
-{prism_instances_html()}
+                rows += f"""<div class="tchildren" hidden>
+{('<div class="tnode" style="padding-left:20px"><span class="icon">⛏️</span><span class="tname">Minecraft-Instanzen</span>'
+  ' <span class="tmeta">Jede Instanz einzeln wiederherstellbar</span></div>') + prism_instances_html()}
 </div>"""
             if p["key"] == "obsidian":
                 for v in obsidian_vaults():
-                    rows += f"""<div class="tnode" style="padding-left:24px; align-items:flex-start">
+                    rows += f"""<div class="tnode" data-kind="sync" data-key="obsidian-vault" style="padding-left:24px; align-items:flex-start">
   <button class="chev" onclick="toggleChildren(this)">▸</button>
   <span class="icon">🗂️</span>
   <div style="flex:1; min-width:0"><div class="tname">{html.escape(v['name'])}</div>
     <span class="fmeta">{html.escape(v['path'])} · {v['size']}{' · geöffnet' if v['open'] else ''}</span>
     {desc3_html('Dein Notizen-Vault mit allen Notizen, Plugins und der Arbeitsplatz-Anordnung.', 'Stellt den kompletten Vault wieder her, inkl. Plugins und Einstellungen.', 'Alle Notizen, Plugins, Workspace-Einstellungen und das .obsidian-Verzeichnis.')}
   </div>
-  <button class="btn small" onclick="startJob('/api/restore-sync', {{target: 'obsidian-vault', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
 </div>
 <div class="tchildren" hidden>
   <div class="tnode" style="padding-left:40px">
@@ -3660,59 +3650,62 @@ def pc_daten_html():
     sys_zip = sys_zips[0]["name"] if sys_zips else None
     werkbank_link = os.readlink(os.path.join(HOME, "Werkbank")) if os.path.islink(os.path.join(HOME, "Werkbank")) else "—"
 
-    def daten_row(name, meta, btn="", was="", macht="", beinhaltet="", tree_key=None):
+    def daten_row(name, meta, was="", macht="", beinhaltet="", tree_key=None,
+                  zip_file=None, zip_paths=None):
         chev = (f'<button class="chev" onclick="toggleTree(\'sync\', \'{tree_key}\')">▸</button> '
                 if tree_key else "")
         tree = (f'<div class="tree" id="tree-sync-{re.sub(r"[^a-zA-Z0-9]", "_", tree_key)}" hidden></div>'
                 if tree_key else "")
-        return f"""<div class="row" style="padding-left:24px">
+        if zip_file:
+            attrs = (f' data-kind="zip" data-zip="{html.escape(zip_file, quote=True)}"'
+                     f' data-paths=\'{json.dumps(zip_paths or [], ensure_ascii=False)}\'')
+        elif tree_key:
+            attrs = f' data-kind="sync" data-key="{tree_key}"'
+        else:
+            attrs = ""
+        return f"""<div class="row"{attrs} style="padding-left:24px">
   <div class="row-main">
     <span class="fname">{chev}📁 {html.escape(name)}</span>
     <span class="fmeta">{html.escape(meta)}</span>
     {desc3_html(was, macht, beinhaltet)}
   </div>
-  <div class="row-btns">{btn}</div>
 </div>{tree}"""
 
-    def sync_btn(key):
-        return (f'<button class="btn small" onclick="startJob(\'/api/restore-sync\', '
-                f'{{target: \'{key}\', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>')
-
-    daten = daten_row("Schreibtisch", "gesichert (Nextcloud-Sync)", sync_btn("desktop"),
+    daten = daten_row("Schreibtisch", "gesichert (Nextcloud-Sync)",
                       was="Dein Schreibtisch-Ordner mit losen Dateien.",
                       macht="Stellt die Schreibtisch-Dateien wieder her — einzeln oder alle.",
                       beinhaltet="Alle Dateien auf dem Schreibtisch.",
                       tree_key="desktop") + \
-        daten_row("Dokumente", "gesichert (Nextcloud-Sync)", sync_btn("dokumente"),
+        daten_row("Dokumente", "gesichert (Nextcloud-Sync)",
                   was="Deine eigenen Dokumente aus dem Ordner Dokumente.",
                   macht="Stellt alle Dokumente wieder her.",
                   beinhaltet="Alle Dateien im Ordner Dokumente (ohne MailCraft Files).",
                   tree_key="dokumente") + \
-        daten_row("Downloads", "gesichert (Nextcloud-Sync)", sync_btn("downloads"),
+        daten_row("Downloads", "gesichert (Nextcloud-Sync)",
                   was="Dein Download-Ordner für heruntergeladene Dateien.",
                   macht="Stellt heruntergeladene Dateien wieder her — einzeln oder alle.",
                   beinhaltet="Alle Dateien im Download-Ordner.",
                   tree_key="downloads") + \
-        daten_row("Musik", "gesichert (Nextcloud-Sync)", sync_btn("musik"),
+        daten_row("Musik", "gesichert (Nextcloud-Sync)",
                   was="Deine Musikdateien.",
                   macht="Stellt deine Musik wieder her — einzeln oder alle.",
                   beinhaltet="Alle Musikdateien.",
                   tree_key="musik") + \
-        daten_row("Bilder", "gesichert (Nextcloud-Sync)", sync_btn("bilder"),
+        daten_row("Bilder", "gesichert (Nextcloud-Sync)",
                   was="Deine Bilder und Fotos.",
                   macht="Stellt deine Bilder wieder her — einzeln oder alle.",
                   beinhaltet="Alle Bilder und Fotos (inkl. Bildschirmfotos, Screenshots).",
                   tree_key="bilder") + \
-        daten_row("Videos", "gesichert (Nextcloud-Sync)", sync_btn("videos"),
+        daten_row("Videos", "gesichert (Nextcloud-Sync)",
                   was="Deine Videos (inkl. Bildschirmaufnahmen).",
                   macht="Stellt deine Videos wieder her — einzeln oder alle.",
                   beinhaltet="Alle Videodateien (inkl. Bildschirmaufnahmen).",
                   tree_key="videos") + \
         (daten_row("Anwendungen", "gesichert (System-Backup)",
-                   f'<button class="btn small" onclick="startJob(\'/api/restore-zip-files\', {{file: \'{sys_zip}\', paths: [\'applications/\'], dry_run: dryRun()}})">💾 Daten wiederherstellen</button>',
                    was="Deine Startmenü-Einträge (Programme, die im Menü erscheinen).",
                    macht="Stellt die Startmenü-Einträge wieder her.",
-                   beinhaltet="Desktop-Einträge in ~/.local/share/applications.")
+                   beinhaltet="Desktop-Einträge in ~/.local/share/applications.",
+                   zip_file=sys_zip, zip_paths=["applications/"])
          if sys_zip else daten_row("Anwendungen", "kein System-Backup",
                                    was="Deine Startmenü-Einträge (Programme, die im Menü erscheinen).",
                                    macht="Stellt die Startmenü-Einträge wieder her.",
