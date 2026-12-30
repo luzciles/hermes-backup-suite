@@ -68,57 +68,96 @@ ZIP_RES = {
 SYNC_TARGETS = [
     {"key": "amethyst-config", "name": "Amethyst-Config",
      "desc": "Mod-Profile, Listen & Einstellungen des Mod-Managers",
+     "was": "Die Einstellungen von Amethyst selbst (amethyst.ini, Handler, Sprachen, Logs, Download-Cache).",
+     "macht": "Stellt die Amethyst-Einstellungen wieder her, damit der Mod-Manager wie vorher arbeitet.",
+     "beinhaltet": "amethyst.ini, Handler-Konfiguration, Sprachen, Logs und Download-Cache.",
      "src": os.path.join(NC, "amethyst", "config"),
      "dst": os.path.join(HOME, ".config", "AmethystModManager"), "flags": ["--delete"]},
     {"key": "amethyst-share", "name": "Amethyst-Share",
      "desc": "Daten & Zwischenspeicher des Mod-Managers",
+     "was": "Gemeinsame Amethyst-Daten (freigegebene Konfigurationen und Zwischenspeicher).",
+     "macht": "Stellt die gemeinsamen Amethyst-Daten wieder her.",
+     "beinhaltet": "Freigegebene Konfigurationen und Zwischenspeicher des Mod-Managers.",
      "src": os.path.join(NC, "amethyst", "share"),
      "dst": os.path.join(HOME, ".local", "share", "AmethystModManager"), "flags": ["--delete"]},
     {"key": "amethyst-flatpak", "name": "Amethyst-Flatpak-Daten",
      "desc": "Gesamte Daten des Amethyst-Flatpaks (ohne Cache)",
+     "was": "Die Daten des Amethyst-Flatpak-Programms (lokaler Speicher, ohne Cache).",
+     "macht": "Stellt den lokalen Speicher des Amethyst-Flatpaks wieder her.",
+     "beinhaltet": "Gesamte Daten des Amethyst-Flatpaks (ohne Cache).",
      "src": os.path.join(NC, "amethyst", "flatpak-data"),
      "dst": os.path.join(HOME, ".var", "app", "io.github.Amethyst.ModManager", "data"),
      "flags": ["--delete", "--exclude", "cache/"]},
     {"key": "games", "name": "Amethyst Games (Profile + aktive Mods)",
      "desc": "Installierte Spiele & aktive Mods (Fallout 4, Starfield, …)",
+     "was": "Die gemoddeten Spiel-Profile mit allen aktiven Mods und Einstellungen.",
+     "macht": "Stellt die Mod-Profile jedes Spiels wieder her — einzeln pro Spiel oder alle zusammen.",
+     "beinhaltet": "Je Spiel: Mods, Profile, Deploy-Status und Einstellungen (Fallout 4, Starfield, Monster Hunter Wilds, …).",
      "src": os.path.join(NC, "amethyst", "games"),
      "dst": os.path.join(HOME, "Games", "Amethyst"), "flags": ["--delete"]},
     {"key": "prism", "name": "Prism Launcher (Minecraft-Instanzen)",
      "desc": "Minecraft-Instanzen, Mods & Welten",
+     "was": "Deine Minecraft-Instanzen mit ihren Mods, Einstellungen und gespeicherten Welten.",
+     "macht": "Stellt alle Minecraft-Instanzen wieder her, damit du sofort weiterspielen kannst.",
+     "beinhaltet": "Alle Instanzen mit Mods, Einstellungen und Welten.",
      "src": os.path.join(NC, "prism-launcher", "data"),
      "dst": os.path.join(HOME, ".var", "app", "org.prismlauncher.PrismLauncher", "data"),
      "flags": ["--delete"]},
     {"key": "mailcraft-files", "name": "Mailcraft (Konto-Dateien)",
      "desc": "E-Mail-Konten & Nachrichten-Archive",
+     "was": "Deine E-Mail-Konten und Nachrichten-Archive des E-Mail-Clients Mailcraft.",
+     "macht": "Stellt deine E-Mail-Konten und Nachrichten wieder her.",
+     "beinhaltet": "Die Konto-Dateien (z. B. luzcile-buys@luzcile.de) mit Nachrichten-Archiven.",
      "src": os.path.join(NC, "mailcraft", "files"),
      "dst": os.path.join(HOME, "Dokumente", "MailCraft Files"), "flags": ["--delete"]},
     {"key": "mailcraft-share", "name": "Mailcraft (Share)",
      "desc": "Daten & Einstellungen des E-Mail-Clients",
+     "was": "Die Daten und Einstellungen des E-Mail-Clients Mailcraft.",
+     "macht": "Stellt die Mailcraft-Einstellungen wieder her.",
+     "beinhaltet": "Daten und Einstellungen des E-Mail-Clients.",
      "src": os.path.join(NC, "mailcraft", "share"),
      "dst": os.path.join(HOME, ".local", "share", "mailcraft"), "flags": ["--delete"]},
     {"key": "steam", "name": "Steam-Userdata",
      "desc": "Spiel-Einstellungen, Controller-Configs & Screenshots",
+     "was": "Deine Steam-Einstellungen: Spiel-Einstellungen, Controller-Konfigurationen und Screenshots.",
+     "macht": "Stellt deine Steam-Einstellungen wieder her (die Spiele selbst lädst du über Steam neu).",
+     "beinhaltet": "Spiel-Einstellungen, Controller-Configs und Screenshots.",
      "src": os.path.join(NC, "steam", "userdata"),
      "dst": os.path.join(HOME, ".local", "share", "Steam", "userdata"), "flags": []},
     {"key": "obsidian-vault", "name": "Obsidian-Vault",
      "desc": "Notizen, Plugins & Workspace-Einstellungen",
+     "was": "Dein Obsidian-Vault (z. B. Torbens-Vault) mit allen Notizen, Plugins und der Arbeitsplatz-Anordnung.",
+     "macht": "Stellt den kompletten Vault wieder her, inkl. Plugins und Einstellungen.",
+     "beinhaltet": "Alle Notizen, Plugins, Workspace-Einstellungen und das .obsidian-Verzeichnis.",
      "src": os.path.join(NC, "obsidian-vault"),
      "dst": os.path.join(HOME, "Dokumente", "obsidian", "Torbens-Vault"), "flags": ["--delete"]},
     {"key": "dokumente", "name": "Dokumente",
      "desc": "Eigene Dokumente (ohne MailCraft Files)",
+     "was": "Deine eigenen Dokumente aus dem Ordner Dokumente.",
+     "macht": "Stellt alle Dokumente wieder her.",
+     "beinhaltet": "Alle Dateien im Ordner Dokumente (ohne MailCraft Files).",
      "src": os.path.join(NC, "dokumente"),
      "dst": os.path.join(HOME, "Dokumente"),
      "flags": ["--delete", "--exclude", "MailCraft Files/"]},
     {"key": "config", "name": "App-Configs (~/.config)",
      "desc": "Einstellungen aller Anwendungen (ohne Cache)",
+     "was": "Die Einstellungen aller Anwendungen im Ordner .config (ohne Cache).",
+     "macht": "Stellt die App-Einstellungen wieder her, damit Programme wie vorher aussehen und arbeiten.",
+     "beinhaltet": "Einstellungen aller Anwendungen (ohne Cache).",
      "src": os.path.join(NC, "config"),
      "dst": os.path.join(HOME, ".config"), "flags": []},
     {"key": "appimages", "name": "AppImages",
      "desc": "Tragbare Programme (Unsloth, LiquidFrames, …)",
+     "was": "Tragbare Programme als einzelne Dateien (Unsloth, LiquidFrames, Goverlay, …) — die Datei IST das Programm.",
+     "macht": "Stellt die AppImage-Dateien wieder her; frisch installieren lädt die neueste Version von GitHub.",
+     "beinhaltet": "Alle AppImage-Dateien aus dem Ordner AppImages.",
      "src": os.path.join(NC, "appimages"),
      "dst": os.path.join(HOME, "AppImages"), "flags": ["--delete"]},
     {"key": "flatpak-data", "name": "Flatpak-Daten (alle Apps)",
      "desc": "Nutzerdaten aller Flatpaks (ohne Cache)",
+     "was": "Die Nutzerdaten aller Flatpak-Programme (ohne Cache).",
+     "macht": "Stellt die Daten aller Flatpak-Programme wieder her — nur nach Prüfung, ob die Programme installiert sind.",
+     "beinhaltet": "Nutzerdaten aller Flatpaks (ohne Cache).",
      "src": os.path.join(NC, "flatpak-data"),
      "dst": os.path.join(HOME, ".var", "app"), "flags": ["SPECIAL"]},
 ]
@@ -171,14 +210,6 @@ def _prog_camofox_status():
     return "installiert" if os.path.isfile(os.path.join(HOME, ".local", "bin", "camofox_search")) else "FEHLT"
 
 
-def _prog_appimages_status():
-    try:
-        n = len([f for f in os.listdir(os.path.join(HOME, "AppImages")) if f.endswith(".appimage")])
-        return f"{n} AppImages"
-    except OSError:
-        return "FEHLT"
-
-
 def _prog_hermes_status():
     return "installiert" if shutil.which("hermes") else "FEHLT"
 
@@ -203,54 +234,130 @@ PROGRAMS = [
      "install_type": "flatpak", "root": False,
      "desc": "Mod-Manager für Spiele — Profile, aktive Mods, Spielordner",
      "data": "Config, Share, Flatpak-Daten, Games (Profile + aktive Mods)",
+     "was": "Ein Linux-nativer Mod-Manager für diverse Spiele, mit Unterstützung für Nexus Mods (nxm://-Links), Thunderstore und Wabbajack.",
+     "macht": "Verwaltet Mods, Profile und die Installation in die Spiele; die Daten-Wiederherstellung stellt Profile, aktive Mods und Einstellungen wieder her.",
+     "beinhaltet": "Profile, aktive Mods und Einstellungen aller Spiele (Fallout 4, Starfield, …) sowie Amethyst-Config, Share und Flatpak-Daten.",
      "status": _prog_amethyst_status},
     {"key": "prism", "name": "Prism Launcher", "icon": "⛏️",
      "install_type": "flatpak", "root": False,
      "desc": "Minecraft-Launcher mit eigenen Instanzen",
      "data": "Minecraft-Instanzen (Prism-Daten)",
+     "was": "Ein Launcher für Minecraft, mit dem du eigene Spiel-Instanzen mit verschiedenen Versionen und Mods betreiben kannst.",
+     "macht": "Startet und verwaltet deine Minecraft-Instanzen; die Daten-Wiederherstellung stellt Instanzen, Mods und Welten wieder her.",
+     "beinhaltet": "Alle Minecraft-Instanzen mit ihren Mods, Einstellungen und gespeicherten Welten.",
      "status": _prog_prism_status},
     {"key": "obsidian", "name": "Obsidian", "icon": "📝",
      "install_type": "flatpak", "root": False,
      "desc": "Notizen-App mit Vaults (z. B. Torbens-Vault)",
      "data": "Vaults + App-Einstellungen",
+     "was": "Eine Notizen-App, in der du deine Notizen in sogenannten Vaults (Ordnern) sammelst und verlinkst.",
+     "macht": "Zeigt und bearbeitet deine Notizen; die Daten-Wiederherstellung stellt Vaults, Plugins und Einstellungen wieder her.",
+     "beinhaltet": "Deine Vaults (z. B. Torbens-Vault) mit allen Notizen, Plugins und der Arbeitsplatz-Anordnung.",
      "status": _prog_obsidian_status},
     {"key": "hermes", "name": "Hermes", "icon": "🧠",
      "install_type": "andere", "root": False, "update": True,
      "desc": "KI-Assistent (CLI + Desktop-App) — Programm frisch installieren, Daten separat",
      "data": "Config, Skills, Sessions, Erinnerungen (TencentDB), Plugins, Cronjobs",
+     "was": "Dein KI-Assistent, der dir im Chat hilft, Dateien bearbeitet und Aufgaben auf dem PC erledigt.",
+     "macht": "Antwortet auf deine Fragen, führt Befehle aus und merkt sich deine Projekte; die Daten-Wiederherstellung stellt Erinnerungen, Sessions, Skills und Einstellungen wieder her.",
+     "beinhaltet": "Konfiguration, Skills, Sessions, Erinnerungen (TencentDB), Plugins, geplante Aufgaben, Gateway/Patches und die WebUI.",
      "status": _prog_hermes_status},
     {"key": "ktquant", "name": "ktquant (Radiance)", "icon": "⚡",
      "install_type": "andere", "root": False,
      "desc": "Lokales LLM über Radiance/Docker — Startmenü-Buttons ktquant-m470-start/-stop",
      "data": "Start-/Stop-Skripte (aus System-ZIP)",
+     "was": "Ein lokales Sprachmodell, das auf deinen beiden Grafikkarten läuft (Radiance in einem Docker-Container).",
+     "macht": "Liefert die KI-Antworten für Hermes; die Daten-Wiederherstellung stellt nur die Start-/Stop-Skripte wieder her (das Modell wird frisch geladen).",
+     "beinhaltet": "Die Start-, Stop-, Wechsel- und Update-Skripte für ktquant.",
      "status": _prog_ktquant_status},
     {"key": "corespread", "name": "corespread", "icon": "🧵",
      "install_type": "andere", "root": False,
      "desc": "Verteilt die CPU-Last von Spielen auf alle Kerne",
      "data": "Projektordner (live über Nextcloud)",
+     "was": "Ein kleines Hilfsprogramm, das die Arbeit von Spielen gleichmäßig auf alle CPU-Kerne verteilt.",
+     "macht": "Startet Spiele so, dass sie schneller laufen; die Daten liegen live in der Nextcloud (Werkbank).",
+     "beinhaltet": "Der Projektordner mit Quellcode und Einstellungen (live synchronisiert).",
      "status": _prog_corespread_status},
     {"key": "chatterbox", "name": "Chatterbox-TTS", "icon": "🔊",
      "install_type": "andere", "root": False,
      "desc": "Lokale Text-zu-Sprache (TTS) als eigener Dienst",
      "data": "Projektordner (live über Nextcloud)",
+     "was": "Ein Programm, das Text in gesprochene Sprache umwandelt — lokal auf deinem PC.",
+     "macht": "Liest Texte als Audio vor; die Daten liegen live in der Nextcloud (Werkbank).",
+     "beinhaltet": "Der Projektordner mit Server und Einstellungen (live synchronisiert).",
      "status": _prog_chatterbox_status},
     {"key": "esphome", "name": "ESPHome", "icon": "📡",
      "install_type": "andere", "root": False,
      "desc": "Firmware-Tool für ESP32/ESP8266-Sensoren (z. B. Begonie-Licht)",
      "data": "Konfigurationen (live über Nextcloud)",
+     "was": "Ein Werkzeug, mit dem du kleine Sensor-Geräte (ESP32) für Home Assistant programmierst.",
+     "macht": "Erstellt und lädt die Software für deine Sensoren; die Konfigurationen liegen live in der Nextcloud (Werkbank).",
+     "beinhaltet": "Deine ESPHome-Konfigurationen (z. B. Begonie-Licht-Sensor).",
      "status": _prog_esphome_status},
     {"key": "camofox", "name": "Camofox", "icon": "🥷",
      "install_type": "andere", "root": False,
      "desc": "Anti-Detect-Browser für Web-Recherchen",
      "data": "Such-Skript camofox_search (aus System-ZIP)",
+     "was": "Ein Browser, der Webseiten so besucht, als wärst du ein normaler Besucher — für Recherchen, die sonst blockiert werden.",
+     "macht": "Sucht im Internet und holt Seiteninhalte für Hermes; die Daten-Wiederherstellung stellt das Such-Skript wieder her.",
+     "beinhaltet": "Das Such-Skript camofox_search und die Browser-Einstellungen.",
      "status": _prog_camofox_status},
-    {"key": "appimages", "name": "AppImages", "icon": "📦",
-     "install_type": "appimage", "root": False,
-     "desc": "Tragbare Programme: Unsloth, LiquidFrames, Goverlay, … (Datei = Programm)",
-     "data": "Die AppImage-Dateien selbst (Sync-Kopie)",
-     "status": _prog_appimages_status},
 ]
 PROGRAM_BY_KEY = {p["key"]: p for p in PROGRAMS}
+
+# AppImages als einzelne Programme (14d): je Programm GitHub-Repo + Beschreibung.
+# repo: owner/name für die GitHub-Releases-API; None = Download-Link manuell (Unsloth).
+# match: Dateinamen-Muster in ~/AppImages (Status + Daten-Restore).
+APPIMAGE_PROGRAMS = [
+    {"key": "appimage-amethyst", "name": "Amethyst Mod Manager", "icon": "🎮",
+     "repo": "ChrisDKN/Amethyst-Mod-Manager", "match": "amethyst",
+     "desc": "Linux-nativer Mod-Manager für diverse Spiele (GitHub: „A Linux native mod manager for a variety of games“)",
+     "was": "Ein Linux-nativer Mod-Manager für diverse Spiele, mit Unterstützung für Nexus Mods (nxm://-Links), Thunderstore und Wabbajack.",
+     "macht": "Verwaltet Mods, Profile und die Installation in die Spiele; frisch installieren lädt die neueste AppImage von GitHub.",
+     "beinhaltet": "Die AppImage-Datei selbst; die Spiel-Daten (Profile, Mods) liegen unter Amethyst → Games."},
+    {"key": "appimage-goverlay", "name": "Goverlay", "icon": "🎛️",
+     "repo": "benjamimgois/goverlay", "match": "goverlay",
+     "desc": "Einfache Oberfläche zum Einstellen von Linux-Spiele-Tools (GitHub: „easy graphical interface to configure linux gaming applications“)",
+     "was": "Eine einfache grafische Oberfläche, mit der du Spiele-Tools wie MangoHud oder lsfg-vk einstellen kannst.",
+     "macht": "Öffnet eine übersichtliche Einstellungsseite für deine Spiele-Overlays; frisch installieren lädt die neueste AppImage von GitHub.",
+     "beinhaltet": "Die AppImage-Datei selbst."},
+    {"key": "appimage-liquidframes", "name": "LiquidFrames", "icon": "⚡",
+     "repo": "Syluxium-Industries/LiquidFrames", "match": "liquidframes",
+     "desc": "Frame-Generation und Upscaling für Linux (GitHub: „Linux frame generation and upscaling application powered by the Syluxium Motion engine“)",
+     "was": "Ein Programm, das zwischen echten Spielbildern zusätzliche Bilder erzeugt und die Auflösung verbessert — für flüssigere Spiele.",
+     "macht": "Erzeugt zusätzliche Bilder (Frame Generation) und skaliert die Auflösung hoch; frisch installieren lädt die neueste AppImage von GitHub.",
+     "beinhaltet": "Die AppImage-Datei selbst; die Einstellungen liegen in der AppImage-Config."},
+    {"key": "appimage-pince", "name": "Pince", "icon": "🔍",
+     "repo": "korcankaraokcu/PINCE", "match": "pince",
+     "desc": "Reverse-Engineering-Werkzeug für Linux (GitHub: „Reverse engineering tool for Linux“ — GDB-Frontend, Fokus Spiele)",
+     "was": "Ein Werkzeug zum Untersuchen von Programmen und Spielen (Reverse Engineering), als grafische Oberfläche über GDB.",
+     "macht": "Hilft dir, Programme und Spiele von innen zu verstehen und zu verändern; frisch installieren lädt die neueste AppImage von GitHub.",
+     "beinhaltet": "Die AppImage-Datei selbst."},
+    {"key": "appimage-unsloth", "name": "Unsloth", "icon": "🧠",
+     "repo": None, "match": "unsloth",
+     "desc": "Lokale KI-Oberfläche zum Ausführen und Trainieren von Modellen (Download: unsloth.ai)",
+     "was": "Eine lokale KI-Oberfläche, mit der du Sprachmodelle auf deinem PC ausführen und trainieren kannst.",
+     "macht": "Lädt und betreibt deine KI-Modelle (inkl. dem Embedding-Modell für Hermes); der Download erfolgt über unsloth.ai.",
+     "beinhaltet": "Die AppImage-Datei selbst; die Modelle werden in Unsloth verwaltet."},
+]
+APPIMAGE_BY_KEY = {p["key"]: p for p in APPIMAGE_PROGRAMS}
+
+
+def _appimage_file(match, base=None):
+    """Dateiname in base (Standard: ~/AppImages) per Muster finden."""
+    base = base or os.path.join(HOME, "AppImages")
+    try:
+        for f in sorted(os.listdir(base)):
+            if f.lower().startswith(match.lower()) and f.lower().endswith(".appimage"):
+                return f
+    except OSError:
+        return None
+    return None
+
+
+def _prog_appimage_status(match):
+    f = _appimage_file(match)
+    return f"vorhanden ({f})" if f else "FEHLT"
 PROGRAM_GROUPS = [
     ("flatpak", "📦 Flatpak", "Per Flatpak aus dem Internet installieren"),
     ("snap", "📦 Snap", "Per Snap aus dem Internet installieren"),
@@ -369,38 +476,80 @@ def zip_listing(path):
 ZIP_CATEGORIES = {
     "hermes": [
         {"icon": "🧠", "title": "Erinnerungen", "desc": "TencentDB + interne Hermes-Erinnerung an einem Ort",
+         "was": "Das Langzeitgedächtnis von Hermes — die Erinnerungsdatenbank, in der Hermes alles abspeichert, was er über dich und deine Projekte weiß.",
+         "macht": "Wird zurückkopiert, damit Hermes sich wieder erinnert und deine Projekte kennt.",
+         "beinhaltet": "DB-Daten (Erinnerungen, Gesprächsverlauf, Aufzeichnungen, Profile), Gateway-Config und Code-Patches, interne Hermes-Erinnerung (MEMORY.md / USER.md).",
          "paths": ["tencentdb/", "memories/"], "catalog": "tencentdb"},
         {"icon": "💬", "title": "Sessions", "desc": "Gesprächsverlauf nach Projekt",
+         "was": "Alle bisherigen Gespräche mit Hermes, sortiert nach Projekt.",
+         "macht": "Stellt einzelne Gespräche oder ganze Projekte wieder her, damit du an einer alten Unterhaltung weitermachen kannst.",
+         "beinhaltet": "Alle Chat-Verläufe mit Titel, Datum und Nachrichtenanzahl.",
          "paths": ["sessions/"], "catalog": "sessions"},
         {"icon": "📚", "title": "Skills", "desc": "Fähigkeiten & Anleitungen nach Kategorie",
+         "was": "Die Fähigkeiten von Hermes — Anleitungen, die ihm zeigen, wie er bestimmte Aufgaben erledigt (z. B. Recherche, Home Assistant).",
+         "macht": "Stellt einzelne Fähigkeiten oder ganze Kategorien wieder her.",
+         "beinhaltet": "Alle Skill-Beschreibungen, sortiert nach Kategorie (Recherche, Home Assistant, …).",
          "paths": ["skills/"], "catalog": "skills"},
         {"icon": "🔌", "title": "Plugins", "desc": "Erweiterungen",
+         "was": "Erweiterungen, die Hermes zusätzliche Funktionen geben (z. B. Statusleiste, Desktop-Plugins).",
+         "macht": "Stellt einzelne Plugins wieder her.",
+         "beinhaltet": "Alle installierten Plugins mit Namen und Beschreibung.",
          "paths": ["plugins/"], "catalog": "plugins"},
         {"icon": "⏰", "title": "Geplante Aufgaben", "desc": "Cronjobs",
+         "was": "Wiederkehrende Aufgaben, die Hermes automatisch ausführt (z. B. täglicher Update-Check).",
+         "macht": "Stellt geplante Aufgaben wieder her, damit sie weiter automatisch laufen.",
+         "beinhaltet": "Alle Cronjobs mit Name, Zeitplan und Beschreibung.",
          "paths": ["cron/"], "catalog": "cron"},
         {"icon": "⚙️", "title": "Systemdaten", "desc": "Datenbanken, Cache & Protokolle",
+         "was": "Die Kern-Datenbank von Hermes mit allen Einstellungen und dem Gesamtzustand.",
+         "macht": "Stellt die Gesamtdatenbank wieder her — das Herzstück von Hermes.",
+         "beinhaltet": "state.db, kanban.db, projects.db, auth.lock, Cache, Protokolle und Sicherungskopien.",
          "paths": ["state.db", "kanban.db", "projects.db", "auth.lock",
                    "cache/", "logs/", ".curator_backups/"], "catalog": "systemdaten"},
     ],
     "webui": [
         {"icon": "🌐", "title": "WebUI", "desc": "Quellcode + Config",
+         "was": "Die Web-Oberfläche, über die du Hermes im Browser nutzt.",
+         "macht": "Stellt Quellcode und Einstellungen der WebUI wieder her.",
+         "beinhaltet": "hermes-webui Quellcode, Config und Start-Skripte.",
          "paths": ["hermes-webui/"], "expand": "hermes-webui/"},
     ],
     "system": [
         {"icon": "🧠", "title": "Hermes", "desc": "Alles Hermes-Eigene: Skripte, Dienste, Gateway, Patches, Geheimnisse",
+         "was": "Alles, was zu Hermes gehört und von Hermes erstellt wurde — Skripte, Dienste, Gateway, Patches und Geheimnisse.",
+         "macht": "Stellt die Hermes-Systemteile wieder her (Dienste, Skripte, Gateway-Config).",
+         "beinhaltet": "Systemd-Units, Skripte, lokale Binärdateien, MemoryCore-Patches, tdai-gateway.yaml und hermes.env.",
          "paths": ["systemd-user/", "scripts/", "local-bin/", "memorycore-local/",
                    "tdai-gateway.yaml", "secrets/"], "catalog": "hermes"},
         {"icon": "⚙️", "title": "PC-Dienste & Skripte", "desc": "Nobara-System: Startprogramme & eigene Skripte (ohne Hermes)",
+         "was": "Startprogramme und eigene Skripte des PCs — ohne Hermes.",
+         "macht": "Stellt PC-Dienste und Skripte wieder her.",
+         "beinhaltet": "Systemd-Units, Skripte und lokale Binärdateien des PCs (ohne Hermes).",
          "paths": ["systemd-user/", "scripts/", "local-bin/"], "catalog": "dienste"},
         {"icon": "🔑", "title": "Zugangsdaten", "desc": "SSH-Schlüssel — ohne diese kein GitHub-Zugang",
+         "was": "Deine SSH-Schlüssel — der digitale Schlüssel für GitHub und andere Dienste.",
+         "macht": "Stellt die SSH-Schlüssel wieder her, damit du dich wieder anmelden kannst.",
+         "beinhaltet": "id_ed25519, known_hosts und weitere Schlüssel.",
          "paths": ["ssh/"], "catalog": "zugang"},
         {"icon": "🖥️", "title": "Desktop & Config", "desc": "Startmenü-Einträge, KDE-Einstellungen & App-Configs",
+         "was": "Deine Desktop-Einstellungen: Startmenü-Einträge, KDE-Oberfläche und App-Configs.",
+         "macht": "Stellt dein Aussehen und deine Einstellungen wieder her.",
+         "beinhaltet": "Startmenü-Einträge, KDE-Einstellungen, Nextcloud-Client-Config und App-Configs.",
          "paths": ["kde/", "nextcloud-client/", "configs/", "applications/"], "catalog": "desktop"},
         {"icon": "📋", "title": "Installierte Programme (Listen)", "desc": "Alle installierten Flatpaks & System-Pakete — einzeln nachinstallieren",
+         "was": "Listen aller installierten Programme (Flatpaks und System-Pakete) mit Versionen.",
+         "macht": "Du kannst einzelne Programme aus der Liste frisch nachinstallieren.",
+         "beinhaltet": "flatpak-list.txt und dnf-userinstalled.txt.",
          "paths": ["flatpak-list.txt", "dnf-userinstalled.txt"], "catalog": "listen"},
         {"icon": "🌐", "title": "Browser", "desc": "Firefox-Profile & Schlüsseldateien",
+         "was": "Deine Firefox-Profile mit Lesezeichen, Verlauf und gespeicherten Schlüsseln.",
+         "macht": "Stellt deine Browser-Einstellungen wieder her.",
+         "beinhaltet": "Firefox-Profile und Schlüsseldateien.",
          "paths": ["browser/"], "catalog": "browser"},
         {"icon": "📝", "title": "Obsidian", "desc": "App-Einstellungen & Addons",
+         "was": "Die Einstellungen und Addons der Obsidian-App (die Notizen selbst liegen im Vault).",
+         "macht": "Stellt die Obsidian-App-Einstellungen wieder her.",
+         "beinhaltet": "App-Einstellungen und Addons von Obsidian.",
          "paths": ["obsidian/"], "catalog": "obsidian"},
     ],
 }
@@ -1008,6 +1157,8 @@ def ensure_flatpak(dry_run=False, sudo_password=None):
 
 def install_program(key, dry_run=False, sudo_password=None, update=False):
     """Programm FRISCH aus dem Internet installieren (13b). Keine alten Pakete."""
+    if key in APPIMAGE_BY_KEY:
+        return install_appimage(key, dry_run)
     job_note(f"— Frisch installieren: {key}")
     if key == "hermes":
         if not ensure_python_pip(dry_run, sudo_password):
@@ -1100,6 +1251,8 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
 
 def restore_program_data(key, dry_run=False):
     """Nur NUTZERDATEN wiederherstellen (13b). Keine Programmdateien, keine alten Pakete."""
+    if key in APPIMAGE_BY_KEY:
+        return restore_appimage_data(key, dry_run)
     job_note(f"— Daten wiederherstellen: {key}")
     if key == "hermes":
         items = scan_zips("hermes")
@@ -1146,6 +1299,76 @@ def restore_program_data(key, dry_run=False):
 def restore_program(key, dry_run=False):
     """Kombiniert (Altpfad): erst frisch installieren, dann nur Daten."""
     return install_program(key, dry_run) and restore_program_data(key, dry_run)
+
+
+def _github_latest_appimage(repo):
+    """Neuestes Release eines GitHub-Repos: x86_64-.AppImage-Asset zurückgeben."""
+    import urllib.request
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/releases/latest",
+        headers={"User-Agent": "backup-suite", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = json.load(r)
+    assets = [a for a in data.get("assets", [])
+              if a["name"].endswith(".AppImage") and not a["name"].endswith(".zsync")]
+    x86 = [a for a in assets if "x86_64" in a["name"]]
+    pick = (x86 or assets)[0] if (x86 or assets) else None
+    return pick, data.get("tag_name")
+
+
+def install_appimage(key, dry_run=False):
+    """AppImage frisch aus dem Internet installieren (14d): neueste GitHub-Release."""
+    p = APPIMAGE_BY_KEY.get(key)
+    if not p:
+        job_note(f"  Unbekanntes AppImage: {key}")
+        return False
+    job_note(f"— Frisch installieren (AppImage): {p['name']}")
+    if not p.get("repo"):
+        job_note(f"  Download-Link: https://unsloth.ai/download/linux (manuell, kein GitHub-Release)")
+        return True
+    try:
+        asset, tag = _github_latest_appimage(p["repo"])
+    except Exception as e:
+        job_note(f"  FEHLER: GitHub-API für {p['repo']} nicht erreichbar ({e})")
+        return False
+    if not asset:
+        job_note(f"  FEHLER: Kein .AppImage-Asset im neuesten Release von {p['repo']}")
+        return False
+    dst = os.path.join(HOME, "AppImages", asset["name"])
+    job_note(f"  Neueste Version {tag}: {asset['name']} ({human_size(asset.get('size', 0))})")
+    if dry_run:
+        job_note(f"  DRY-RUN: würde herunterladen: {asset['browser_download_url']}")
+        return True
+    import urllib.request
+    try:
+        req = urllib.request.Request(asset["browser_download_url"],
+                                     headers={"User-Agent": "backup-suite"})
+        with urllib.request.urlopen(req, timeout=600) as r, open(dst, "wb") as f:
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+    except Exception as e:
+        job_note(f"  FEHLER beim Download: {e}")
+        return False
+    os.chmod(dst, 0o755)
+    job_note(f"  Gespeichert: {dst}")
+    return True
+
+
+def restore_appimage_data(key, dry_run=False):
+    """Nur die einzelne AppImage-Datei aus der Nextcloud-Kopie wiederherstellen."""
+    p = APPIMAGE_BY_KEY.get(key)
+    if not p:
+        job_note(f"  Unbekanntes AppImage: {key}")
+        return False
+    src = TARGET_BY_KEY["appimages"]["src"]
+    fname = _appimage_file(p["match"], base=src)
+    if not fname:
+        job_note(f"  Keine AppImage-Datei für {p['name']} in der Nextcloud-Kopie.")
+        return True
+    return restore_sync_subdirs(TARGET_BY_KEY["appimages"], [fname], dry_run)
 
 
 # ---------- HTTP ----------
@@ -1381,28 +1604,31 @@ class Handler(BaseHTTPRequestHandler):
                             dry_run)
         elif route == "/api/restore-program":
             key = str(payload.get("program", ""))
-            if key not in PROGRAM_BY_KEY:
+            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key)
+            if not prog:
                 self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
                 return
-            self._start_job("Programm-Restore", PROGRAM_BY_KEY[key]["name"],
+            self._start_job("Programm-Restore", prog["name"],
                             lambda d: restore_program(key, d), dry_run)
         elif route == "/api/install-program":
             key = str(payload.get("program", ""))
-            if key not in PROGRAM_BY_KEY:
+            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key)
+            if not prog:
                 self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
                 return
             sudo_password = payload.get("sudo_password")
             update = bool(payload.get("update", False))
-            self._start_job("Programm frisch installieren", PROGRAM_BY_KEY[key]["name"],
+            self._start_job("Programm frisch installieren", prog["name"],
                             lambda d: install_program(key, d,
                                                       sudo_password if isinstance(sudo_password, str) else None,
                                                       update), dry_run)
         elif route == "/api/restore-program-data":
             key = str(payload.get("program", ""))
-            if key not in PROGRAM_BY_KEY:
+            prog = PROGRAM_BY_KEY.get(key) or APPIMAGE_BY_KEY.get(key)
+            if not prog:
                 self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
                 return
-            self._start_job("Daten wiederherstellen", PROGRAM_BY_KEY[key]["name"],
+            self._start_job("Daten wiederherstellen", prog["name"],
                             lambda d: restore_program_data(key, d), dry_run)
         else:
             self._json(404, {"error": "Nicht gefunden"})
@@ -1485,6 +1711,8 @@ PAGE_TEMPLATE = """<!doctype html>
   .tmeta {{ color: #9aa0a6; font-size: 12px; margin-left: auto; padding-right: 6px; }}
   .tchildren {{ margin-left: 4px; }}
   .cdesc {{ color: #9aa0a6; font-size: 12px; margin-top: 1px; overflow-wrap: anywhere; }}
+  .desc3 {{ color: #9aa0a6; font-size: 12px; margin-top: 3px; overflow-wrap: anywhere; }}
+  .desc3 b {{ color: #c9ccd1; font-weight: 600; }}
   .treefoot {{ padding: 8px 6px 2px; }}
   .explain {{ border: 1px solid #2a2a2a; border-radius: 10px; padding: 10px 14px;
               margin-bottom: 12px; background: #000; }}
@@ -2676,6 +2904,8 @@ EXPLAIN = {
 <p><b>Unten bei „Daten"</b> findest du die Ordner, wie du sie im Dateimanager siehst — nur gesicherte Inhalte lassen sich wiederherstellen.</p>""",
     "mirror": """<p><b>Was ist das?</b> Eine zweite Kopie aller ZIP-Backups auf einer zweiten Festplatte im PC. Die erste Kopie liegt in der Nextcloud — diese zweite Kopie liegt zusätzlich auf der zweiten Platte, falls die erste mal nicht erreichbar ist.</p>
 <p><b>Wie läuft das?</b> Stündlich wird geprüft, ob es neue Backups gibt. Nur wenn es neue gibt, werden sie auf die zweite Platte kopiert.</p>""",
+    "quellen": """<p><b>Was ist das?</b> Hier liegen die Quellen, aus denen die Daten kommen: die ZIP-Backups (Momentaufnahmen) und der Nextcloud-Sync (immer aktuelle Kopie).</p>
+<p><b>Wichtig:</b> Du musst hier normalerweise nichts tun. Alles, was du wiederherstellen willst, findest du oben im PC-Baum — nach Programm sortiert. Die Quellen sind nur der Weg „woher", falls du eine bestimmte Version oder einen einzelnen Ordner brauchst.</p>""",
 }
 
 
@@ -2712,11 +2942,137 @@ def obsidian_vaults():
     return sorted(out, key=lambda x: x["name"])
 
 
+def desc3_html(was, macht, beinhaltet):
+    """Was ist das? / Was macht es? / Was steckt drin? — in natürlicher Sprache."""
+    parts = []
+    if was:
+        parts.append(f"<b>Was ist das?</b> {html.escape(was)}")
+    if macht:
+        parts.append(f"<b>Was macht es?</b> {html.escape(macht)}")
+    if beinhaltet:
+        parts.append(f"<b>Was steckt drin?</b> {html.escape(beinhaltet)}")
+    return f'<div class="desc3">{"<br>".join(parts)}</div>' if parts else ""
+
+
+def _newest_zip_name(kind):
+    items = scan_zips(kind)
+    return items[0]["name"] if items else None
+
+
+def _cat_arr(paths):
+    return "[" + ",".join("'" + html.escape(p, quote=True) + "'" for p in paths) + "]"
+
+
+def hermes_subtree_html():
+    """Hermes-Unterkategorien (14b): alle Hermes-Teile an einem Ort, aufklappbar."""
+    hz, sz, wz = _newest_zip_name("hermes"), _newest_zip_name("system"), _newest_zip_name("webui")
+    rows = ""
+    for c in ZIP_CATEGORIES["hermes"]:
+        if not hz:
+            rows += f"""<div class="tnode" style="padding-left:20px"><span class="icon">{c['icon']}</span><span class="tname">{html.escape(c['title'])}</span><span class="tmeta">kein Hermes-Backup vorhanden</span></div>{desc3_html(c.get('was'), c.get('macht'), c.get('beinhaltet'))}"""
+            continue
+        arr = _cat_arr(c["paths"])
+        rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+  <button class="chev" onclick="expandCategory(this, '{html.escape(hz, quote=True)}', {arr}, '{c.get('expand', '')}', '{c.get('catalog', '')}')">▸</button>
+  <span class="icon">{c['icon']}</span>
+  <div style="flex:1; min-width:0"><div class="tname">{html.escape(c['title'])}</div>{desc3_html(c.get('was'), c.get('macht'), c.get('beinhaltet'))}</div>
+  <button class="btn small" onclick="restoreTreePaths('zip', '{html.escape(hz, quote=True)}', {arr})">↺ Wiederherstellen</button>
+</div><div class="tchildren" hidden></div>"""
+    # Gateway & Code-Patches (System-ZIP)
+    if sz:
+        arr = _cat_arr(["tdai-gateway.yaml", "memorycore-local/"])
+        rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+  <button class="chev" onclick="expandCategory(this, '{html.escape(sz, quote=True)}', {arr}, 'memorycore-local/', '')">▸</button>
+  <span class="icon">🔧</span>
+  <div style="flex:1; min-width:0"><div class="tname">Gateway &amp; Code-Patches</div>{desc3_html('Die Verbindung zum Speicher (Gateway) plus die nötigen Korrekturen am Code.', 'Stellt Gateway-Config und Code-Patches wieder her, damit die Erinnerungen laufen.', 'tdai-gateway.yaml und memorycore-local/ (lokale Patches).')}</div>
+  <button class="btn small" onclick="restoreTreePaths('zip', '{html.escape(sz, quote=True)}', {arr})">↺ Wiederherstellen</button>
+</div><div class="tchildren" hidden></div>"""
+    else:
+        rows += '<div class="tnode" style="padding-left:20px"><span class="icon">🔧</span><span class="tname">Gateway &amp; Code-Patches</span><span class="tmeta">kein System-Backup vorhanden</span></div>'
+    # WebUI (WebUI-ZIP)
+    if wz:
+        arr = _cat_arr(["hermes-webui/"])
+        rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+  <button class="chev" onclick="expandCategory(this, '{html.escape(wz, quote=True)}', {arr}, 'hermes-webui/', '')">▸</button>
+  <span class="icon">🌐</span>
+  <div style="flex:1; min-width:0"><div class="tname">WebUI</div>{desc3_html('Die Web-Oberfläche, über die du Hermes im Browser nutzt.', 'Stellt Quellcode und Einstellungen der WebUI wieder her.', 'hermes-webui Quellcode, Config und Start-Skripte.')}</div>
+  <button class="btn small" onclick="restoreTreePaths('zip', '{html.escape(wz, quote=True)}', {arr})">↺ Wiederherstellen</button>
+</div><div class="tchildren" hidden></div>"""
+    else:
+        rows += '<div class="tnode" style="padding-left:20px"><span class="icon">🌐</span><span class="tname">WebUI</span><span class="tmeta">kein WebUI-Backup vorhanden</span></div>'
+    return rows
+
+
+def amethyst_subtree_html():
+    """Amethyst-Unterbaum (14c): Config/Share/Flatpak-Daten + Spiele live aus dem Ordner."""
+    rows = ""
+    for key in ("amethyst-config", "amethyst-share", "amethyst-flatpak"):
+        t = TARGET_BY_KEY[key]
+        rows += f"""<div class="tnode" style="padding-left:20px; align-items:flex-start">
+  <button class="chev" onclick="toggleTree('sync', '{t['key']}')">▸</button>
+  <span class="icon">📁</span>
+  <div style="flex:1; min-width:0"><div class="tname">{html.escape(t['name'])}</div>{desc3_html(t.get('was'), t.get('macht'), t.get('beinhaltet'))}</div>
+  <button class="btn small" onclick="startJob('/api/restore-sync', {{target: '{t['key']}', dry_run: dryRun()}})">↺ Wiederherstellen</button>
+</div><div class="tree" id="tree-sync-{re.sub(r'[^a-zA-Z0-9]', '_', t['key'])}" hidden></div>"""
+    # Games: live aus dem Sync-Quellordner lesen
+    games_dir = TARGET_BY_KEY["games"]["src"]
+    games = []
+    if os.path.isdir(games_dir):
+        games = sorted(d for d in os.listdir(games_dir)
+                       if os.path.isdir(os.path.join(games_dir, d)))
+    game_rows = ""
+    for g in games:
+        gpath = os.path.join(games_dir, g)
+        game_rows += f"""<div class="tnode" style="padding-left:40px; align-items:flex-start">
+  <button class="chev" onclick="expandNode(this, 'sync', 'games', '{html.escape(g, quote=True)}')">▸</button>
+  <span class="icon">🎮</span>
+  <div style="flex:1; min-width:0"><div class="tname">{html.escape(g)}</div>{desc3_html(f"Das gemoddete Mod-Profil für das Spiel {g} — mit allen aktiven Mods und Einstellungen.", 'Stellt nur dieses Spiel wieder her: Mods, Profile und Einstellungen.', 'Mods, Profile, Deploy-Status und Einstellungen für ' + g + '.')}</div>
+  <span class="tmeta">{disk_size(gpath)}</span>
+  <button class="btn small" onclick="startJob('/api/restore-sync-subdirs', {{target: 'games', subdirs: ['{html.escape(g, quote=True)}'], dry_run: dryRun()}})">↺ Wiederherstellen</button>
+</div><div class="tchildren" hidden></div>"""
+    rows += f"""<div class="tnode" style="padding-left:20px">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">🎮</span><span class="tname">Games</span>
+  <span class="tmeta">{len(games)} Spiele · Mod-Profile mit aktiven Mods und Settings</span>
+  <button class="btn small" onclick="startJob('/api/restore-sync', {{target: 'games', dry_run: dryRun()}})">↺ Alle Spiele wiederherstellen</button>
+</div>
+<div class="tchildren" hidden>{game_rows or '<div class="empty">Keine Spiele gefunden.</div>'}</div>"""
+    return rows
+
+
 def pc_tree_html():
     """PC-Baum (13c): eine Ober-Kategorie — Programme nach Installationsart,
     Daten wie im Dateimanager (Festplatten → Luzcile → Ordner)."""
     prog_html = ""
     for group_key, group_title, group_desc in PROGRAM_GROUPS:
+        if group_key == "appimage":
+            rows = ""
+            for p in APPIMAGE_PROGRAMS:
+                status = _prog_appimage_status(p["match"])
+                gh = (f'<a class="btn small" href="https://github.com/{html.escape(p["repo"])}" target="_blank" rel="noopener">🔗 GitHub</a>'
+                      if p.get("repo") else
+                      '<a class="btn small" href="https://unsloth.ai/download/linux" target="_blank" rel="noopener">🔗 Download</a>')
+                rows += f"""<div class="row">
+  <div class="row-main">
+    <span class="fname"><span class="icon">{p.get('icon', '📦')}</span> {html.escape(p['name'])}</span>
+    <span class="fmeta">{html.escape(p.get('desc', ''))} · {html.escape(status)}</span>
+    {desc3_html(p.get('was'), p.get('macht'), p.get('beinhaltet'))}
+  </div>
+  <div class="row-btns">
+    {gh}
+    <button class="btn small" onclick="installProgram('{p['key']}', false, false)">📥 Programm frisch installieren</button>
+    <button class="btn small" onclick="startJob('/api/restore-program-data', {{program: '{p['key']}', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
+  </div>
+</div>"""
+            prog_html += f"""<div class="tnode" style="padding-left:0">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">{group_title.split()[0]}</span><span class="tname">{html.escape(group_title)}</span>
+  <span class="tmeta">{html.escape(group_desc)} · {len(APPIMAGE_PROGRAMS)} Programme</span>
+</div>
+<div class="tchildren" hidden>
+{rows}
+</div>"""
+            continue
         members = [p for p in PROGRAMS if p["install_type"] == group_key]
         if not members:
             continue
@@ -2732,6 +3088,7 @@ def pc_tree_html():
   <div class="row-main">
     <span class="fname"><span class="icon">{p.get('icon', '🧩')}</span> {html.escape(p['name'])}</span>
     <span class="fmeta">{html.escape(p.get('desc', ''))} · Daten: {html.escape(p.get('data', ''))} · {html.escape(status)}</span>
+    {desc3_html(p.get('was'), p.get('macht'), p.get('beinhaltet'))}
   </div>
   <div class="row-btns">
     <button class="btn small" onclick="installProgram('{p['key']}', {str(p.get('root', False)).lower()}, false)">📥 Programm frisch installieren</button>
@@ -2739,12 +3096,31 @@ def pc_tree_html():
     <button class="btn small" onclick="startJob('/api/restore-program-data', {{program: '{p['key']}', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
   </div>
 </div>"""
+            if p["key"] == "hermes":
+                rows += f"""<div class="tnode" style="padding-left:20px">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">🧠</span><span class="tname">Alle Hermes-Daten</span>
+  <span class="tmeta">Erinnerungen, Sessions, Skills, Plugins, Aufgaben, Systemdaten, Gateway, WebUI</span>
+</div>
+<div class="tchildren" hidden>
+{hermes_subtree_html()}
+</div>"""
+            if p["key"] == "amethyst":
+                rows += f"""<div class="tnode" style="padding-left:20px">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">🎮</span><span class="tname">Alle Amethyst-Daten</span>
+  <span class="tmeta">Config, Share, Flatpak-Daten und alle Spiele</span>
+</div>
+<div class="tchildren" hidden>
+{amethyst_subtree_html()}
+</div>"""
             if p["key"] == "obsidian":
                 for v in obsidian_vaults():
                     rows += f"""<div class="row" style="padding-left:24px">
   <div class="row-main">
     <span class="fname">🗂️ {html.escape(v['name'])}</span>
     <span class="fmeta">{html.escape(v['path'])} · {v['size']}{' · geöffnet' if v['open'] else ''}</span>
+    {desc3_html('Dein Notizen-Vault mit allen Notizen, Plugins und der Arbeitsplatz-Anordnung.', 'Stellt den kompletten Vault wieder her, inkl. Plugins und Einstellungen.', 'Alle Notizen, Plugins, Workspace-Einstellungen und das .obsidian-Verzeichnis.')}
   </div>
   <div class="row-btns">
     <button class="btn small" onclick="startJob('/api/restore-sync', {{target: 'obsidian-vault', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
@@ -2763,11 +3139,12 @@ def pc_tree_html():
     sys_zip = sys_zips[0]["name"] if sys_zips else None
     werkbank_link = os.readlink(os.path.join(HOME, "Werkbank")) if os.path.islink(os.path.join(HOME, "Werkbank")) else "—"
 
-    def daten_row(name, meta, btn=""):
+    def daten_row(name, meta, btn="", was="", macht="", beinhaltet=""):
         return f"""<div class="row" style="padding-left:24px">
   <div class="row-main">
     <span class="fname">📁 {html.escape(name)}</span>
     <span class="fmeta">{html.escape(meta)}</span>
+    {desc3_html(was, macht, beinhaltet)}
   </div>
   <div class="row-btns">{btn}</div>
 </div>"""
@@ -2776,21 +3153,60 @@ def pc_tree_html():
         return (f'<button class="btn small" onclick="startJob(\'/api/restore-sync\', '
                 f'{{target: \'{key}\', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>')
 
-    daten = daten_row("Arbeitsfläche", "nicht gesichert") + \
-        daten_row("Dokumente", "gesichert (Nextcloud-Sync)", sync_btn("dokumente")) + \
-        daten_row("Downloads", "nicht gesichert") + \
-        daten_row("Musik", "nicht gesichert") + \
-        daten_row("Bilder", "nicht gesichert") + \
-        daten_row("Videos", "nicht gesichert") + \
+    daten = daten_row("Arbeitsfläche", "nicht gesichert",
+                      was="Dein Schreibtisch-Ordner mit losen Dateien.",
+                      macht="Wird nicht gesichert — nur die Ordner unten sind gesichert.",
+                      beinhaltet="Lose Dateien auf dem Schreibtisch.") + \
+        daten_row("Dokumente", "gesichert (Nextcloud-Sync)", sync_btn("dokumente"),
+                  was="Deine eigenen Dokumente aus dem Ordner Dokumente.",
+                  macht="Stellt alle Dokumente wieder her.",
+                  beinhaltet="Alle Dateien im Ordner Dokumente (ohne MailCraft Files).") + \
+        daten_row("Downloads", "nicht gesichert",
+                  was="Dein Download-Ordner für heruntergeladene Dateien.",
+                  macht="Wird nicht gesichert — Downloads lädst du bei Bedarf neu.",
+                  beinhaltet="Heruntergeladene Dateien.") + \
+        daten_row("Musik", "nicht gesichert",
+                  was="Deine Musikdateien.",
+                  macht="Wird nicht gesichert.",
+                  beinhaltet="Musikdateien.") + \
+        daten_row("Bilder", "nicht gesichert",
+                  was="Deine Bilder und Fotos.",
+                  macht="Wird nicht gesichert.",
+                  beinhaltet="Bilder und Fotos.") + \
+        daten_row("Videos", "nicht gesichert",
+                  was="Deine Videos.",
+                  macht="Wird nicht gesichert.",
+                  beinhaltet="Videodateien.") + \
         (daten_row("Anwendungen", "gesichert (System-Backup)",
-                   f'<button class="btn small" onclick="startJob(\'/api/restore-zip-files\', {{file: \'{sys_zip}\', paths: [\'applications/\'], dry_run: dryRun()}})">💾 Daten wiederherstellen</button>')
-         if sys_zip else daten_row("Anwendungen", "kein System-Backup")) + \
-        daten_row("Persönlicher Ordner", "nicht gesichert") + \
-        daten_row("Werkbank", f"live über Nextcloud-Client · Symlink → {werkbank_link}") + \
-        daten_row("Nextcloud Luzcile", "live synchronisiert (alle Sync-Ziele darunter)") + \
-        daten_row("Nextcloud Zam", "nicht gesichert")
+                   f'<button class="btn small" onclick="startJob(\'/api/restore-zip-files\', {{file: \'{sys_zip}\', paths: [\'applications/\'], dry_run: dryRun()}})">💾 Daten wiederherstellen</button>',
+                   was="Deine Startmenü-Einträge (Programme, die im Menü erscheinen).",
+                   macht="Stellt die Startmenü-Einträge wieder her.",
+                   beinhaltet="Desktop-Einträge in ~/.local/share/applications.")
+         if sys_zip else daten_row("Anwendungen", "kein System-Backup",
+                                   was="Deine Startmenü-Einträge (Programme, die im Menü erscheinen).",
+                                   macht="Stellt die Startmenü-Einträge wieder her.",
+                                   beinhaltet="Desktop-Einträge in ~/.local/share/applications.")) + \
+        daten_row("Persönlicher Ordner", "nicht gesichert",
+                  was="Dein persönlicher Ordner im Home-Verzeichnis.",
+                  macht="Wird nicht gesichert.",
+                  beinhaltet="Persönliche Dateien.") + \
+        daten_row("Werkbank", f"live über Nextcloud-Client · Symlink → {werkbank_link}",
+                  was="Dein Arbeitsbereich mit allen Projekten, Mods und Skripten.",
+                  macht="Wird live vom Nextcloud-Client synchronisiert — kein Backup nötig.",
+                  beinhaltet="Alle Projekte, Mods, Skripte und der hermes-backup-suite-Ordner.") + \
+        daten_row("Nextcloud Luzcile", "live synchronisiert (alle Sync-Ziele darunter)",
+                  was="Dein Nextcloud-Speicher — die zweite, immer aktuelle Kopie aller Daten.",
+                  macht="Wird stündlich synchronisiert; alle Sync-Ziele liegen darunter.",
+                  beinhaltet="Alle Sync-Ziele: Amethyst, Prism, Mailcraft, Steam, Obsidian, Dokumente, Config, AppImages, Flatpak-Daten.") + \
+        daten_row("Nextcloud Zam", "nicht gesichert",
+                  was="Ein weiterer Nextcloud-Ordner.",
+                  macht="Wird nicht gesichert.",
+                  beinhaltet="Inhalte des Nextcloud-Zam-Ordners.")
     if os.path.isdir(MIRROR_DIR):
-        daten += daten_row("Festplatte (2. Platte) → hermes-backup", "Zweitkopie der ZIPs")
+        daten += daten_row("Festplatte (2. Platte) → hermes-backup", "Zweitkopie der ZIPs",
+                           was="Die zweite Platte mit einer Zweitkopie aller Backup-ZIPs.",
+                           macht="Stellt die ZIPs wieder her, falls die erste Platte ausfällt.",
+                           beinhaltet="Zweitkopie aller hermes-*.zip.")
     return f"""<details class="section" open>
   <summary>🖥️ PC — {html.escape(PC_NAME)} <span class="meta">— Programme frisch installieren, nur Nutzerdaten wiederherstellen</span></summary>
   {explain_box('programme')}
@@ -2816,6 +3232,7 @@ def pc_tree_html():
 def render_html():
     now = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     sections = []
+    quellen = []  # (14e): ZIP-/Sync-Sektionen werden Quellen unter dem PC-Baum
 
     def zip_section(kind, title, note):
         items = scan_zips(kind)
@@ -2838,7 +3255,7 @@ def render_html():
 <div class="tree" id="tree-zip-{re.sub(r'[^a-zA-Z0-9]', '_', it['name'])}" hidden></div>"""
         if not rows:
             rows = '<div class="empty">Keine Versionen vorhanden.</div>'
-        sections.append(f"""<details class="section">
+        quellen.append(f"""<details class="section">
   <summary>{title} <span class="meta">— {len(items)} Versionen · {note}</span>
   <span class="badge {'ok' if items else 'bad'}">{'✓ vorhanden' if items else '✘ fehlt'}</span></summary>
   {explain_box(kind)}
@@ -2863,6 +3280,7 @@ def render_html():
   <div class="row-main">
     <span class="fname"><button class="chev" onclick="toggleTree('sync', '{t['key']}')">▸</button> {html.escape(t['name'])}</span>
     <span class="fmeta">{html.escape(t['desc'])} · {disk_size(t['src']) if exists else 'fehlt'}</span>
+    {desc3_html(t.get('was'), t.get('macht'), t.get('beinhaltet'))}
   </div>
   <div class="row-btns">
     <button class="btn small" onclick="browseSync('{t['key']}', '')">📂 Durchsuchen</button>
@@ -2879,7 +3297,7 @@ def render_html():
 <div class="tchildren" hidden>
 {chr(10).join(members)}
 </div>"""
-    sections.append(f"""<details class="section">
+    quellen.append(f"""<details class="section">
   <summary>☁️ Nextcloud-Sync <span class="meta">— {len(SYNC_TARGETS)} Ziele in {len(SYNC_CATEGORIES)} Kategorien, stündlich mit Änderungsprüfung</span>
   <span class="badge ok">✓ {sum(1 for t in SYNC_TARGETS if os.path.isdir(t['src']))}/{len(SYNC_TARGETS)} da</span></summary>
   {explain_box('sync')}
@@ -2891,13 +3309,18 @@ def render_html():
     if os.path.isdir(MIRROR_DIR):
         n_mirror = len([f for f in os.listdir(MIRROR_DIR)
                         if f.startswith("hermes-") and f.endswith(".zip")])
-    sections.append(f"""<details class="section">
+    quellen.append(f"""<details class="section">
   <summary>💽 Zweitkopie (2. Platte) <span class="meta">— {n_mirror} ZIPs · Status: {html.escape(str(mirror.get('status', '—')))} · Letzter Erfolg: {fmt_ts(mirror.get('last_success'))}</span></summary>
   {explain_box('mirror')}
   <div class="row"><div class="row-main">
     <span class="fname">{html.escape(MIRROR_DIR)}</span>
     <span class="fmeta">Dauer des letzten Laufs: {fmt_duration(mirror.get('duration_seconds'))}</span>
   </div></div>
+</details>""")
+    sections.append(f"""<details class="section">
+  <summary>📦 Quellen <span class="meta">— woher die Daten kommen: Backup-ZIPs, Nextcloud-Sync und Zweitkopie</span></summary>
+  {explain_box('quellen')}
+  {"".join(quellen)}
 </details>""")
 
     return PAGE_TEMPLATE.format(
