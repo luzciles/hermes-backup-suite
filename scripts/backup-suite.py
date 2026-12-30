@@ -179,27 +179,86 @@ def _prog_appimages_status():
         return "FEHLT"
 
 
+def _prog_hermes_status():
+    return "installiert" if shutil.which("hermes") else "FEHLT"
+
+
+def _prog_amethyst_status():
+    return "installiert" if _flatpak_installed("io.github.Amethyst.ModManager") else "FEHLT"
+
+
+def _prog_prism_status():
+    return "installiert" if _flatpak_installed("org.prismlauncher.PrismLauncher") else "FEHLT"
+
+
+def _prog_obsidian_status():
+    return "installiert" if _flatpak_installed("md.obsidian.Obsidian") else "FEHLT"
+
+
+# Zentrales Programm-Register (13a): eine Quelle für alle Programme.
+# install_type steuert die Gruppierung unter PC -> Programme; root -> Passwort-Dialog.
+# data: Beschreibung der Nutzerdaten, die per "Daten wiederherstellen" zurückkommen.
 PROGRAMS = [
+    {"key": "amethyst", "name": "Amethyst (Mod-Manager)", "icon": "🎮",
+     "install_type": "flatpak", "root": False,
+     "desc": "Mod-Manager für Spiele — Profile, aktive Mods, Spielordner",
+     "data": "Config, Share, Flatpak-Daten, Games (Profile + aktive Mods)",
+     "status": _prog_amethyst_status},
+    {"key": "prism", "name": "Prism Launcher", "icon": "⛏️",
+     "install_type": "flatpak", "root": False,
+     "desc": "Minecraft-Launcher mit eigenen Instanzen",
+     "data": "Minecraft-Instanzen (Prism-Daten)",
+     "status": _prog_prism_status},
+    {"key": "obsidian", "name": "Obsidian", "icon": "📝",
+     "install_type": "flatpak", "root": False,
+     "desc": "Notizen-App mit Vaults (z. B. Torbens-Vault)",
+     "data": "Vaults + App-Einstellungen",
+     "status": _prog_obsidian_status},
+    {"key": "hermes", "name": "Hermes", "icon": "🧠",
+     "install_type": "andere", "root": False, "update": True,
+     "desc": "KI-Assistent (CLI + Desktop-App) — Programm frisch installieren, Daten separat",
+     "data": "Config, Skills, Sessions, Erinnerungen (TencentDB), Plugins, Cronjobs",
+     "status": _prog_hermes_status},
     {"key": "ktquant", "name": "ktquant (Radiance)", "icon": "⚡",
+     "install_type": "andere", "root": False,
      "desc": "Lokales LLM über Radiance/Docker — Startmenü-Buttons ktquant-m470-start/-stop",
+     "data": "Start-/Stop-Skripte (aus System-ZIP)",
      "status": _prog_ktquant_status},
     {"key": "corespread", "name": "corespread", "icon": "🧵",
+     "install_type": "andere", "root": False,
      "desc": "Verteilt die CPU-Last von Spielen auf alle Kerne",
+     "data": "Projektordner (live über Nextcloud)",
      "status": _prog_corespread_status},
     {"key": "chatterbox", "name": "Chatterbox-TTS", "icon": "🔊",
+     "install_type": "andere", "root": False,
      "desc": "Lokale Text-zu-Sprache (TTS) als eigener Dienst",
+     "data": "Projektordner (live über Nextcloud)",
      "status": _prog_chatterbox_status},
     {"key": "esphome", "name": "ESPHome", "icon": "📡",
+     "install_type": "andere", "root": False,
      "desc": "Firmware-Tool für ESP32/ESP8266-Sensoren (z. B. Begonie-Licht)",
+     "data": "Konfigurationen (live über Nextcloud)",
      "status": _prog_esphome_status},
     {"key": "camofox", "name": "Camofox", "icon": "🥷",
+     "install_type": "andere", "root": False,
      "desc": "Anti-Detect-Browser für Web-Recherchen",
+     "data": "Such-Skript camofox_search (aus System-ZIP)",
      "status": _prog_camofox_status},
     {"key": "appimages", "name": "AppImages", "icon": "📦",
-     "desc": "Tragbare Programme: Unsloth, LiquidFrames, Amethyst, …",
+     "install_type": "appimage", "root": False,
+     "desc": "Tragbare Programme: Unsloth, LiquidFrames, Goverlay, … (Datei = Programm)",
+     "data": "Die AppImage-Dateien selbst (Sync-Kopie)",
      "status": _prog_appimages_status},
 ]
 PROGRAM_BY_KEY = {p["key"]: p for p in PROGRAMS}
+PROGRAM_GROUPS = [
+    ("flatpak", "📦 Flatpak", "Per Flatpak aus dem Internet installieren"),
+    ("snap", "📦 Snap", "Per Snap aus dem Internet installieren"),
+    ("dnf", "📦 RPM / DNF", "System-Pakete — Installation braucht Root (Passwort)"),
+    ("appimage", "📦 AppImage", "Tragbare Dateien — Kopie aus dem Nextcloud-Sync"),
+    ("andere", "🧩 Andere (pip / venv / Git / Docker)", "Eigene Installationswege, frisch aus dem Internet"),
+]
+PC_NAME = os.uname().nodename if hasattr(os, "uname") else "PC"
 
 _job = {"running": False, "kind": None, "target": None, "lines": [], "done": None, "ok": None}
 _job_lock = threading.Lock()
@@ -883,18 +942,31 @@ def install_package(kind, name, dry_run=False, sudo_password=None):
     return False
 
 
-def restore_program(key, dry_run=False):
-    job_note(f"— Programm: {key}")
-    if key == "ktquant":
-        if not _cmd_ok(["docker", "image", "inspect", "stilldeadcode/radiance:2.13.0"]):
-            job_note("  Image fehlt — ziehe stilldeadcode/radiance:2.13.0")
-            if run_cmd_stream(["docker", "pull", "stilldeadcode/radiance:2.13.0"], dry_run) != 0:
+def install_program(key, dry_run=False, sudo_password=None, update=False):
+    """Programm FRISCH aus dem Internet installieren (13b). Keine alten Pakete."""
+    job_note(f"— Frisch installieren: {key}")
+    if key == "hermes":
+        installed = bool(shutil.which("hermes"))
+        if installed and not update:
+            job_note("  Hermes ist installiert — keine Installation nötig (Update nur per Schalter).")
+            return True
+        if installed and update:
+            job_note("  Hermes-Update (neueste Version)…")
+            if run_cmd_stream(["hermes", "update", "--yes"], dry_run) != 0:
                 return False
-        start = os.path.join(HOME, ".local", "bin", "ktquant-m470-start")
-        if os.path.isfile(start):
-            return run_cmd_stream([start], dry_run) == 0
-        job_note("  Start-Skript fehlt — zuerst System-ZIP wiederherstellen (local-bin/)")
-        return False
+        else:
+            job_note("  Hermes fehlt — installiere neueste Version (pip)…")
+            if run_cmd_stream(["python3", "-m", "pip", "install", "--user", "hermes-agent"],
+                              dry_run) != 0:
+                return False
+        job_note("  Desktop-App nachziehen…")
+        return run_cmd_stream(["hermes", "desktop", "--build-only"], dry_run) == 0
+    if key == "ktquant":
+        if _cmd_ok(["docker", "image", "inspect", "stilldeadcode/radiance:2.13.0"]):
+            job_note("  Docker-Image 2.13.0 vorhanden — nichts zu tun.")
+            return True
+        job_note("  Ziehe stilldeadcode/radiance:2.13.0 (neueste bekannte Version)…")
+        return run_cmd_stream(["docker", "pull", "stilldeadcode/radiance:2.13.0"], dry_run) == 0
     if key == "corespread":
         venv = os.path.join(HOME, ".local", "share", "corespread")
         if not os.path.isdir(venv):
@@ -930,19 +1002,71 @@ def restore_program(key, dry_run=False):
         return run_cmd_stream([os.path.join(venv, "bin", "pip"), "install", "esphome"],
                               dry_run) == 0
     if key == "camofox":
-        if run_cmd_stream(["python3", "-m", "pip", "install", "camoufox"], dry_run) != 0:
-            return False
-        items = scan_zips("system")
-        if items:
-            job_note("  camofox_search aus System-ZIP wiederherstellen")
-            return restore_zip_files(items[0]["path"], "system",
-                                     ["local-bin/camofox_search"], dry_run)
-        job_note("  Kein System-ZIP — camofox_search muss manuell kommen")
-        return True
+        return run_cmd_stream(["python3", "-m", "pip", "install", "camoufox"], dry_run) == 0
+    if key in ("amethyst", "prism", "obsidian"):
+        flatpak_id = {"amethyst": "io.github.Amethyst.ModManager",
+                      "prism": "org.prismlauncher.PrismLauncher",
+                      "obsidian": "md.obsidian.Obsidian"}[key]
+        if _flatpak_installed(flatpak_id):
+            job_note(f"  Flatpak {flatpak_id} vorhanden — nichts zu tun.")
+            return True
+        job_note(f"  Flatpak installieren: {flatpak_id}")
+        return run_cmd_stream(["flatpak", "install", "-y", flatpak_id], dry_run) == 0
     if key == "appimages":
-        return restore_sync_target(TARGET_BY_KEY["appimages"], dry_run)
+        job_note("  AppImages sind tragbar: Die Datei IST das Programm — Daten-Restore kopiert sie.")
+        return True
     job_note(f"  Unbekanntes Programm: {key}")
     return False
+
+
+def restore_program_data(key, dry_run=False):
+    """Nur NUTZERDATEN wiederherstellen (13b). Keine Programmdateien, keine alten Pakete."""
+    job_note(f"— Daten wiederherstellen: {key}")
+    if key == "hermes":
+        items = scan_zips("hermes")
+        if not items:
+            job_note("  Kein Hermes-Backup gefunden.")
+            return False
+        return restore_hermes_backup(items[0]["path"], dry_run)
+    if key == "ktquant":
+        items = scan_zips("system")
+        if not items:
+            job_note("  Kein System-ZIP — Start-Skripte fehlen.")
+            return False
+        return restore_zip_files(items[0]["path"], "system",
+                                 ["local-bin/ktquant-m470-start", "local-bin/ktquant-m470-stop",
+                                  "local-bin/ktquant-switch", "local-bin/ktquant-update"], dry_run)
+    if key == "camofox":
+        items = scan_zips("system")
+        if not items:
+            job_note("  Kein System-ZIP — camofox_search muss manuell kommen")
+            return True
+        return restore_zip_files(items[0]["path"], "system", ["local-bin/camofox_search"], dry_run)
+    if key == "amethyst":
+        ok = True
+        for tkey in ("amethyst-config", "amethyst-share", "amethyst-flatpak", "games"):
+            ok = restore_sync_target(TARGET_BY_KEY[tkey], dry_run) and ok
+        return ok
+    if key == "prism":
+        return restore_sync_target(TARGET_BY_KEY["prism"], dry_run)
+    if key == "obsidian":
+        ok = restore_sync_target(TARGET_BY_KEY["obsidian-vault"], dry_run)
+        items = scan_zips("system")
+        if items:
+            ok = restore_zip_files(items[0]["path"], "system", ["obsidian/"], dry_run) and ok
+        return ok
+    if key == "appimages":
+        return restore_sync_target(TARGET_BY_KEY["appimages"], dry_run)
+    if key in ("corespread", "chatterbox", "esphome"):
+        job_note("  Projektordner liegt live in der Nextcloud (Werkbank) — kein separater Daten-Restore nötig.")
+        return True
+    job_note(f"  Unbekanntes Programm: {key}")
+    return False
+
+
+def restore_program(key, dry_run=False):
+    """Kombiniert (Altpfad): erst frisch installieren, dann nur Daten."""
+    return install_program(key, dry_run) and restore_program_data(key, dry_run)
 
 
 # ---------- HTTP ----------
@@ -1183,6 +1307,24 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._start_job("Programm-Restore", PROGRAM_BY_KEY[key]["name"],
                             lambda d: restore_program(key, d), dry_run)
+        elif route == "/api/install-program":
+            key = str(payload.get("program", ""))
+            if key not in PROGRAM_BY_KEY:
+                self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
+                return
+            sudo_password = payload.get("sudo_password")
+            update = bool(payload.get("update", False))
+            self._start_job("Programm frisch installieren", PROGRAM_BY_KEY[key]["name"],
+                            lambda d: install_program(key, d,
+                                                      sudo_password if isinstance(sudo_password, str) else None,
+                                                      update), dry_run)
+        elif route == "/api/restore-program-data":
+            key = str(payload.get("program", ""))
+            if key not in PROGRAM_BY_KEY:
+                self._json(400, {"error": f"Unbekanntes Programm: {key!r}"})
+                return
+            self._start_job("Daten wiederherstellen", PROGRAM_BY_KEY[key]["name"],
+                            lambda d: restore_program_data(key, d), dry_run)
         else:
             self._json(404, {"error": "Nicht gefunden"})
 
@@ -1395,6 +1537,17 @@ setInterval(statusPoll, 2000);
 statusPoll();
 
 let pendingInstall = null;
+function installProgram(key, root, update) {{
+  if (root && !dryRun()) {{
+    pendingInstall = {{ kind: 'program', key, update: !!update }};
+    $("sudo-desc").textContent = '„' + key + '" braucht Root-Rechte. Bitte Passwort eingeben:';
+    $("sudo-input").value = "";
+    $("sudo-modal").hidden = false;
+    setTimeout(() => $("sudo-input").focus(), 50);
+    return;
+  }}
+  startJob('/api/install-program', {{ program: key, dry_run: dryRun(), update: !!update }});
+}}
 function installPackage(kind, name) {{
   if (kind === 'dnf' && !dryRun()) {{
     pendingInstall = {{ kind, name }};
@@ -1414,7 +1567,11 @@ function confirmSudo() {{
   $("sudo-modal").hidden = true;
   pendingInstall = null;
   if (!pw) {{ alert("Kein Passwort eingegeben."); return; }}
-  startJob('/api/install-package', {{ kind: p.kind, name: p.name, dry_run: false, sudo_password: pw }});
+  if (p.kind === 'program') {{
+    startJob('/api/install-program', {{ program: p.key, dry_run: false, sudo_password: pw, update: !!p.update }});
+  }} else {{
+    startJob('/api/install-package', {{ kind: p.kind, name: p.name, dry_run: false, sudo_password: pw }});
+  }}
 }}
 
 async function startJob(url, payload) {{
@@ -2435,8 +2592,9 @@ EXPLAIN = {
 <p><b>Was kann man wiederherstellen?</b> Alles einzeln: ein Spielprofil, ein Programm, eine ganze Kategorie (zum Beispiel alles von Amethyst) — oder alles auf einmal. Vor jedem Wiederherstellen prüft die Suite, ob das Programm überhaupt installiert ist, und sagt dir, wie du es installieren kannst, falls nicht.</p>
 <p><b>Wie läuft das?</b> Jede Stunde schaut der PC nach: „Hat sich etwas geändert?" Nur wenn sich etwas geändert hat, wird etwas kopiert. Wenn nichts Neues ist, passiert gar nichts. Die Kopie ist also immer aktuell — anders als die ZIP-Backups, die nur ein Foto zu einem bestimmten Zeitpunkt sind.</p>
 <p><b>Warum ist das nützlich?</b> Wenn der PC kaputt geht oder du einen neuen kaufst, liegen deine Daten trotzdem noch in der Nextcloud. Du holst sie einfach zurück — einzeln oder komplett. Und weil die Kopie immer aktuell ist, verlierst du höchstens die Arbeit der letzten Stunde.</p>""",
-    "programme": """<p><b>Was ist das?</b> Hier stehen die Programme, die du selbst nutzt — zum Beispiel das lokale Sprachmodell (ktquant), das Spiel-Tool corespread, die Sprachsynthese (Chatterbox) und mehr.</p>
-<p><b>Was kann man tun?</b> Jedes Programm einzeln wiederherstellen: Die Suite prüft zuerst, ob es schon da ist, und holt es sonst zurück — zum Beispiel das fehlende Docker-Image für ktquant oder die Start-Skripte.</p>""",
+    "programme": """<p><b>Was ist das?</b> Hier stehen alle Programme auf diesem PC — sortiert nach der Art, wie sie installiert werden (Flatpak, AppImage, pip …).</p>
+<p><b>Die zwei Buttons:</b> <b>„Programm frisch installieren"</b> holt die neueste Version direkt aus dem Internet — nie ein altes Paket aus dem Backup. <b>„Daten wiederherstellen"</b> holt nur deine eigenen Daten zurück (Einstellungen, Profile, Notizen). Hermes hat zusätzlich einen <b>Update</b>-Schalter.</p>
+<p><b>Unten bei „Daten"</b> findest du die Ordner, wie du sie im Dateimanager siehst — nur gesicherte Inhalte lassen sich wiederherstellen.</p>""",
     "mirror": """<p><b>Was ist das?</b> Eine zweite Kopie aller ZIP-Backups auf einer zweiten Festplatte im PC. Die erste Kopie liegt in der Nextcloud — diese zweite Kopie liegt zusätzlich auf der zweiten Platte, falls die erste mal nicht erreichbar ist.</p>
 <p><b>Wie läuft das?</b> Stündlich wird geprüft, ob es neue Backups gibt. Nur wenn es neue gibt, werden sie auf die zweite Platte kopiert.</p>""",
 }
@@ -2447,6 +2605,133 @@ def explain_box(key):
         return ""
     return ('<details class="explain"><summary>❓ Was ist das? (einfach erklärt)</summary>'
             f'<div class="explain-body">{EXPLAIN[key]}</div></details>')
+
+
+def obsidian_vaults():
+    """Vaults live aus obsidian.json lesen (13e)."""
+    path = os.path.join(HOME, ".var", "app", "md.obsidian.Obsidian", "config",
+                        "obsidian", "obsidian.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return []
+    out = []
+    for v in data.get("vaults", {}).values():
+        vp = v.get("path", "")
+        if not vp:
+            continue
+        size = "—"
+        try:
+            r = subprocess.run(["du", "-sb", vp], capture_output=True, text=True, timeout=15)
+            if r.returncode == 0:
+                size = human_size(int(r.stdout.split()[0]))
+        except Exception:
+            pass
+        out.append({"name": os.path.basename(vp.rstrip("/")), "path": vp,
+                    "size": size, "open": bool(v.get("open"))})
+    return sorted(out, key=lambda x: x["name"])
+
+
+def pc_tree_html():
+    """PC-Baum (13c): eine Ober-Kategorie — Programme nach Installationsart,
+    Daten wie im Dateimanager (Festplatten → Luzcile → Ordner)."""
+    prog_html = ""
+    for group_key, group_title, group_desc in PROGRAM_GROUPS:
+        members = [p for p in PROGRAMS if p["install_type"] == group_key]
+        if not members:
+            continue
+        rows = ""
+        for p in members:
+            try:
+                status = p["status"]()
+            except Exception:
+                status = "unbekannt"
+            upd = ('<button class="btn small" onclick="installProgram(\'' + p["key"] +
+                   '\', false, true)">⬆️ Update</button>') if p.get("update") else ""
+            rows += f"""<div class="row">
+  <div class="row-main">
+    <span class="fname"><span class="icon">{p.get('icon', '🧩')}</span> {html.escape(p['name'])}</span>
+    <span class="fmeta">{html.escape(p.get('desc', ''))} · Daten: {html.escape(p.get('data', ''))} · {html.escape(status)}</span>
+  </div>
+  <div class="row-btns">
+    <button class="btn small" onclick="installProgram('{p['key']}', {str(p.get('root', False)).lower()}, false)">📥 Programm frisch installieren</button>
+    {upd}
+    <button class="btn small" onclick="startJob('/api/restore-program-data', {{program: '{p['key']}', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
+  </div>
+</div>"""
+            if p["key"] == "obsidian":
+                for v in obsidian_vaults():
+                    rows += f"""<div class="row" style="padding-left:24px">
+  <div class="row-main">
+    <span class="fname">🗂️ {html.escape(v['name'])}</span>
+    <span class="fmeta">{html.escape(v['path'])} · {v['size']}{' · geöffnet' if v['open'] else ''}</span>
+  </div>
+  <div class="row-btns">
+    <button class="btn small" onclick="startJob('/api/restore-sync', {{target: 'obsidian-vault', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>
+  </div>
+</div>"""
+        prog_html += f"""<div class="tnode" style="padding-left:0">
+  <button class="chev" onclick="toggleChildren(this)">▸</button>
+  <span class="icon">{group_title.split()[0]}</span><span class="tname">{html.escape(group_title)}</span>
+  <span class="tmeta">{html.escape(group_desc)} · {len(members)} Programme</span>
+</div>
+<div class="tchildren" hidden>
+{rows}
+</div>"""
+
+    sys_zips = scan_zips("system")
+    sys_zip = sys_zips[0]["name"] if sys_zips else None
+    werkbank_link = os.readlink(os.path.join(HOME, "Werkbank")) if os.path.islink(os.path.join(HOME, "Werkbank")) else "—"
+
+    def daten_row(name, meta, btn=""):
+        return f"""<div class="row" style="padding-left:24px">
+  <div class="row-main">
+    <span class="fname">📁 {html.escape(name)}</span>
+    <span class="fmeta">{html.escape(meta)}</span>
+  </div>
+  <div class="row-btns">{btn}</div>
+</div>"""
+
+    def sync_btn(key):
+        return (f'<button class="btn small" onclick="startJob(\'/api/restore-sync\', '
+                f'{{target: \'{key}\', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>')
+
+    daten = daten_row("Arbeitsfläche", "nicht gesichert") + \
+        daten_row("Dokumente", "gesichert (Nextcloud-Sync)", sync_btn("dokumente")) + \
+        daten_row("Downloads", "nicht gesichert") + \
+        daten_row("Musik", "nicht gesichert") + \
+        daten_row("Bilder", "nicht gesichert") + \
+        daten_row("Videos", "nicht gesichert") + \
+        (daten_row("Anwendungen", "gesichert (System-Backup)",
+                   f'<button class="btn small" onclick="startJob(\'/api/restore-zip-files\', {{file: \'{sys_zip}\', paths: [\'applications/\'], dry_run: dryRun()}})">💾 Daten wiederherstellen</button>')
+         if sys_zip else daten_row("Anwendungen", "kein System-Backup")) + \
+        daten_row("Persönlicher Ordner", "nicht gesichert") + \
+        daten_row("Werkbank", f"live über Nextcloud-Client · Symlink → {werkbank_link}") + \
+        daten_row("Nextcloud Luzcile", "live synchronisiert (alle Sync-Ziele darunter)") + \
+        daten_row("Nextcloud Zam", "nicht gesichert")
+    if os.path.isdir(MIRROR_DIR):
+        daten += daten_row("Festplatte (2. Platte) → hermes-backup", "Zweitkopie der ZIPs")
+    return f"""<details class="section" open>
+  <summary>🖥️ PC — {html.escape(PC_NAME)} <span class="meta">— Programme frisch installieren, nur Nutzerdaten wiederherstellen</span></summary>
+  {explain_box('programme')}
+  <div class="tnode" style="padding-left:0">
+    <button class="chev" onclick="toggleChildren(this)">▸</button>
+    <span class="icon">🧩</span><span class="tname">Programme</span>
+    <span class="tmeta">sortiert nach Installationsart — immer neueste Version aus dem Internet</span>
+  </div>
+  <div class="tchildren" hidden>
+  {prog_html}
+  </div>
+  <div class="tnode" style="padding-left:0">
+    <button class="chev" onclick="toggleChildren(this)">▸</button>
+    <span class="icon">📁</span><span class="tname">Daten</span>
+    <span class="tmeta">Festplatten → Luzcile → Ordner, wie im Dateimanager</span>
+  </div>
+  <div class="tchildren" hidden>
+  {daten}
+  </div>
+</details>"""
 
 
 def render_html():
@@ -2484,6 +2769,7 @@ def render_html():
     def restore_url(kind):
         return "/api/restore" if kind == "hermes" else "/api/restore-zip"
 
+    sections.append(pc_tree_html())
     zip_section("hermes", "💾 Hermes-Backup", "Konfiguration, Skills, Sessions, TencentDB")
     zip_section("webui", "🌐 WebUI-Backup", "hermes-webui Quellcode + Config")
     zip_section("system", "⚙️ System-Backup", "Units, Skripte, Patches, SSH, Browser, Listen")
@@ -2519,27 +2805,6 @@ def render_html():
   <span class="badge ok">✓ {sum(1 for t in SYNC_TARGETS if os.path.isdir(t['src']))}/{len(SYNC_TARGETS)} da</span></summary>
   {explain_box('sync')}
   {cat_html}
-</details>""")
-
-    rows = ""
-    for p in PROGRAMS:
-        try:
-            status = p["status"]()
-        except Exception:
-            status = "unbekannt"
-        rows += f"""<div class="row">
-  <div class="row-main">
-    <span class="fname"><span class="icon">{p.get('icon', '🧩')}</span> {html.escape(p['name'])}</span>
-    <span class="fmeta">{html.escape(p.get('desc', ''))} · {html.escape(status)}</span>
-  </div>
-  <div class="row-btns">
-    <button class="btn small" onclick="startJob('/api/restore-program', {{program: '{p['key']}', dry_run: dryRun()}})">Wiederherstellen</button>
-  </div>
-</div>"""
-    sections.append(f"""<details class="section">
-  <summary>🧩 Programme <span class="meta">— einzeln wiederherstellen</span></summary>
-  {explain_box('programme')}
-  {rows}
 </details>""")
 
     mirror = load_json(MIRROR_STATUS_FILE)
