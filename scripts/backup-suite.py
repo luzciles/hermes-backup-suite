@@ -414,6 +414,91 @@ def _install_dnf_package(pkg, dry_run=False, sudo_password=None):
     return run_cmd_stream(["sudo", "-S", "-p", "", "dnf", "install", "-y", pkg],
                           dry_run, stdin_data=sudo_password) == 0
 
+# Generische DNF-Programme (24): alle userinstallierten Pakete mit
+# Desktop-Datei, außer OS-Infrastruktur. Cache: 24 h.
+DNF_APPS_CACHE = os.path.join(HOME, ".backup-suite-dnf-apps.json")
+OS_DEFAULT_PKGS = {
+    "plasma-desktop", "plasma-workspace", "plasma-print-manager", "plasma-drkonqi",
+    "plasma-systemmonitor", "akonadi-server", "bluedevil", "colord-kde", "dolphin",
+    "firewall-config", "gnome-disk-utility", "khelpcenter", "kcharselect",
+    "kdebugsettings", "kdialog", "kfind", "kjournald", "kmenuedit", "konsole",
+    "krdp", "krfb", "kwalletmanager5", "ksshaskpass", "polkit-kde", "pavucontrol-qt",
+    "snapd-service", "coreutils", "system-config-language", "system-config-printer",
+    "xfce4-panel", "xfce4-settings", "xfce4-terminal", "xfdesktop", "xfwm4",
+    "zenity", "dnf-app-center", "nobara-automount", "nobara-driver-manager",
+    "nobara-updater", "nobara-welcome", "flatpak", "flatpak-kcm",
+    "java-25-openjdk-devel", "mediawriter", "ark", "okular", "kate", "spectacle",
+    "filelight", "kdiskmark", "brave-browser", "librewolf", "mailcraft",
+}
+
+def _discover_dnf_apps():
+    try:
+        out = subprocess.run(["dnf", "repoquery", "--userinstalled", "--queryformat", "%{NAME}\n"],
+                             capture_output=True, text=True, timeout=60).stdout
+        userinstalled = {l.strip() for l in out.splitlines() if l.strip()}
+        listing = subprocess.run(["rpm", "-qa", "-l", "--queryformat", "PKG:%{NAME}\n"],
+                                 capture_output=True, text=True, timeout=120).stdout
+    except Exception:
+        return []
+    file_to_pkg = {}
+    current = None
+    for line in listing.splitlines():
+        if line.startswith("PKG:"):
+            current = line[4:]
+        elif line.startswith("/") and current:
+            file_to_pkg[line] = current
+    apps = []
+    for d in ("/usr/share/applications", "/usr/local/share/applications"):
+        if not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            if not fn.endswith(".desktop"):
+                continue
+            try:
+                txt = open(os.path.join(d, fn), encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            name = re.search(r"^Name=(.+)$", txt, re.M)
+            exe = re.search(r"^Exec=([^\s%]+)", txt, re.M)
+            if not (name and exe):
+                continue
+            binpath = exe.group(1)
+            if not binpath.startswith("/"):
+                binpath = "/usr/bin/" + binpath
+            pkg = file_to_pkg.get(binpath)
+            if pkg and pkg in userinstalled and pkg not in OS_DEFAULT_PKGS:
+                apps.append({"pkg": pkg, "name": name.group(1), "desktop": fn})
+    seen = {}
+    for a in apps:
+        seen.setdefault(a["pkg"], a)
+    return sorted(seen.values(), key=lambda a: a["name"].lower())
+
+def dnf_apps():
+    try:
+        data = json.load(open(DNF_APPS_CACHE, encoding="utf-8"))
+        if datetime.now().timestamp() - data.get("ts", 0) < 86400:
+            return data.get("apps", [])
+    except Exception:
+        pass
+    apps = _discover_dnf_apps()
+    try:
+        json.dump({"ts": datetime.now().timestamp(), "apps": apps},
+                  open(DNF_APPS_CACHE, "w", encoding="utf-8"))
+    except Exception:
+        pass
+    return apps
+
+def dnf_program_entry(app):
+    pkg = app["pkg"]
+    return {"key": f"dnf-{pkg}", "name": app["name"], "icon": "📦",
+            "install_type": "dnf", "root": True, "dnf_pkg": pkg,
+            "desc": f"RPM-Paket ({pkg})",
+            "data": f"Einstellungen (~/.config/{pkg})",
+            "was": f"{app['name']} als RPM-Paket.",
+            "macht": "Wird frisch per dnf installiert; die Daten-Wiederherstellung stellt die Einstellungen (~/.config) wieder her.",
+            "beinhaltet": "Deine Einstellungen aus der Nextcloud-Config-Kopie.",
+            "status": (lambda pkg=pkg: "installiert" if _cmd_ok(["rpm", "-q", pkg]) else "FEHLT")}
+
 # AppImages als einzelne Programme (14d): je Programm GitHub-Repo + Beschreibung.
 # repo: owner/name für die GitHub-Releases-API; None = Download-Link manuell (Unsloth).
 # match: Dateinamen-Muster in ~/AppImages (Status + Daten-Restore).
@@ -842,6 +927,13 @@ def entry_params(key):
         return {**base, "name": name, "kind": "Programm", "install_type": "flatpak",
                 "data_path": os.path.join(HOME, ".var", "app", fid),
                 "backup_dest": os.path.join(NC, "flatpak-data", fid),
+                "schedule": "Stündlich mit Änderungsprüfung"}
+    if key.startswith("dnf-"):
+        pkg = key[len("dnf-"):]
+        name = next((a["name"] for a in dnf_apps() if a["pkg"] == pkg), pkg)
+        return {**base, "name": name, "kind": "Programm", "install_type": "dnf",
+                "data_path": os.path.join(HOME, ".config", pkg),
+                "backup_dest": os.path.join(NC, "config", pkg),
                 "schedule": "Stündlich mit Änderungsprüfung"}
     return None
 
@@ -1683,6 +1775,8 @@ def install_program(key, dry_run=False, sudo_password=None, update=False):
         pkg = {"brave": "brave-browser", "mailcraft": "mailcraft",
                "librewolf": "librewolf"}[key]
         return _install_dnf_package(pkg, dry_run, sudo_password)
+    if key.startswith("dnf-"):
+        return _install_dnf_package(key[len("dnf-"):], dry_run, sudo_password)
     job_note(f"  Unbekanntes Programm: {key}")
     return False
 
@@ -1742,6 +1836,8 @@ def restore_program_data(key, dry_run=False):
         return ok
     if key == "librewolf":
         return restore_sync_subdirs(TARGET_BY_KEY["config"], ["librewolf"], dry_run)
+    if key.startswith("dnf-"):
+        return restore_sync_subdirs(TARGET_BY_KEY["config"], [key[len("dnf-"):]], dry_run)
     if key in ("corespread", "chatterbox", "esphome"):
         job_note("  Projektordner liegt live in der Nextcloud (Werkbank) — kein separater Daten-Restore nötig.")
         return True
@@ -2043,6 +2139,8 @@ class Handler(BaseHTTPRequestHandler):
                 kind, value, label = PROGRAM_BACKUP[key]
             elif key.startswith("flatpak-"):
                 kind, value, label = "sync", "flatpak-data", key[len("flatpak-"):]
+            elif key.startswith("dnf-"):
+                kind, value, label = "sync", "config", key[len("dnf-"):]
             elif key in TARGET_BY_KEY:
                 kind, value, label = "sync", key, TARGET_BY_KEY[key]["name"]
             else:
@@ -2259,6 +2357,18 @@ PAGE_TEMPLATE = """<!doctype html>
 body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; }}
 .topbar {{ display: flex; align-items: center; gap: 14px; padding: 8px 14px;
   background: #000; border-bottom: 1px solid #262626; flex-wrap: wrap; }}
+.search-wrap {{ position: relative; flex: 0 1 380px; min-width: 220px; }}
+#suite-search {{ width: 100%; box-sizing: border-box; padding: 7px 12px; background: #000;
+  color: #D4D4D4; border: 1px solid #333; border-radius: 999px; font-size: 13px; }}
+#suite-search:focus {{ outline: none; border-color: #8b5cf6; }}
+#search-suggest {{ position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 60;
+  background: #0a0a0a; border: 1px solid #333; border-radius: 10px; overflow: hidden;
+  box-shadow: 0 10px 30px rgba(0,0,0,.8); }}
+.ss-item {{ padding: 9px 12px; cursor: pointer; display: flex; gap: 10px; align-items: baseline; }}
+.ss-item:hover, .ss-item.active {{ background: #1a1a2e; }}
+.ss-name {{ font-weight: 600; }}
+.ss-kind {{ margin-left: auto; color: #888; font-size: 12px; white-space: nowrap; }}
+.ss-none {{ padding: 9px 12px; color: #888; font-size: 13px; }}
 .topmeta {{ color: #888; font-size: 13px; }}
 .dryrun {{ color: #D4D4D4; font-size: 13px; cursor: pointer; }}
 .ribbon {{ background: #050505; border-bottom: 1px solid #262626; padding: 0 12px 8px; }}
@@ -2353,6 +2463,10 @@ body {{ display: flex; flex-direction: column; height: 100vh; overflow: hidden; 
   <div class="brand"><span class="logo">🛡️</span><h1>Backup Suite</h1></div>
   <div class="topmeta">PC — luzciles-fedora · {now}</div>
   <div class="chips">{chips}</div>
+  <div class="search-wrap">
+    <input type="search" id="suite-search" placeholder="🔍 Suche: z. B. mailcraft, dokumente, amethyst …" autocomplete="off" spellcheck="false">
+    <div id="search-suggest" hidden></div>
+  </div>
   <label class="dryrun"><input type="checkbox" id="dryrun"> Trockenlauf (nur anzeigen)</label>
   <div id="statusbar"><span id="sb-icon">🟢</span><span id="sb-text">Bereit</span><div id="sb-bar-wrap"><div id="sb-bar"></div></div><span id="sb-error"></span></div>
 </header>
@@ -2518,12 +2632,14 @@ function buildCtxTab(row) {{
   const Q = "'";
   const kind = row.dataset.kind;
   const key = row.dataset.key || '';
+  const nmEl = row.querySelector('.fname, .tname');
+  const nm = nmEl ? nmEl.textContent.trim().replace(/^\S+\s+/, '') : key;
   const G = (label, btns) => '<div class="rgroup">' + btns + '<div class="rlabel">' + label + '</div></div>';
   const B = (icon, text, onclick) => '<button class="rbtn" onclick="' + onclick + '"><span class="ricon">' + icon + '</span>' + text + '</button>';
   if (kind === 'program') {{
     let install = G('Installation', B('📥', 'Programm installieren', 'installProgram(' + Q + key + Q + ', ' + (row.dataset.root === 'true') + ', false)'));
     if (row.dataset.update === 'true') install += G('Update', B('⬆️', 'Update', 'installProgram(' + Q + key + Q + ', false, true)'));
-    setCtxTab('Programm',
+    setCtxTab('Programm · ' + nm,
       install +
       G('Daten', B('💾', 'Daten wiederherstellen', 'startJob(' + Q + '/api/restore-program-data' + Q + ', {{program: ' + Q + key + Q + ', dry_run: dryRun()}})')) +
       G('Backup', B('🛡️', 'Backup erstellen', 'startJob(' + Q + '/api/backup-now' + Q + ', {{program: ' + Q + key + Q + ', dry_run: dryRun()}})')) +
@@ -2539,7 +2655,7 @@ function buildCtxTab(row) {{
       G('Backup', B('🛡️', 'Backup erstellen', 'startJob(' + Q + '/api/backup-now' + Q + ', {{target: ' + Q + 'games' + Q + ', dry_run: dryRun()}})')) +
       G('Edit', B('✏️', 'Einstellungen', 'openEditPanel(' + Q + 'games' + Q + ')')));
   }} else if (kind === 'sync') {{
-    setCtxTab('Ordner',
+    setCtxTab('Ordner · ' + nm,
       G('Wiederherstellen', B('💾', 'Daten wiederherstellen', 'startJob(' + Q + '/api/restore-sync' + Q + ', {{target: ' + Q + key + Q + ', dry_run: dryRun()}})')) +
       G('Backup', B('🛡️', 'Backup erstellen', 'startJob(' + Q + '/api/backup-now' + Q + ', {{target: ' + Q + key + Q + ', dry_run: dryRun()}})')) +
       G('Inhalt', B('📂', 'Durchsuchen', 'browseSync(' + Q + key + Q + ', ' + Q + Q + ')')) +
@@ -2556,6 +2672,82 @@ function buildCtxTab(row) {{
       G('Wiederherstellen', B('↺', 'Wiederherstellen', 'restoreTreePaths(' + Q + 'zip' + Q + ', ' + Q + row.dataset.zip + Q + ', ' + JSON.stringify(paths) + ')')));
   }}
 }}
+
+// ---- Suche mit Autovervollständigung (24) ----
+const SS_KIND_LABEL = {{ program: 'Programm', instance: 'Minecraft-Instanz', game: 'Spiel',
+  sync: 'Ordner', ziprow: 'Backup-Version', zip: 'Backup-Inhalt', vault: 'Vault' }};
+let ssIndex = null, ssSel = -1, ssMatches = [];
+function ssBuildIndex() {{
+  if (ssIndex) return ssIndex;
+  ssIndex = [];
+  document.querySelectorAll('.row[data-kind], .tnode[data-kind]').forEach(function (el) {{
+    const nm = el.querySelector('.fname, .tname');
+    if (!nm) return;
+    ssIndex.push({{ el: el, name: nm.textContent.trim(), kind: el.dataset.kind || '',
+      key: el.dataset.key || '' }});
+  }});
+  return ssIndex;
+}}
+function ssRender() {{
+  const box = $('search-suggest');
+  if (!ssMatches.length) {{
+    box.innerHTML = '<div class="ss-none">Keine Treffer</div>';
+    box.hidden = false; return;
+  }}
+  box.innerHTML = ssMatches.map(function (m, i) {{
+    return '<div class="ss-item' + (i === ssSel ? ' active' : '') + '" data-i="' + i + '">' +
+      '<span class="ss-name">' + m.name + '</span>' +
+      '<span class="ss-kind">' + (SS_KIND_LABEL[m.kind] || m.kind) + '</span></div>';
+  }}).join('');
+  box.hidden = false;
+  box.querySelectorAll('.ss-item').forEach(function (it) {{
+    it.addEventListener('mousedown', function (e) {{ e.preventDefault(); ssGo(+it.dataset.i); }});
+  }});
+}}
+function ssGo(i) {{
+  const m = ssMatches[i]; if (!m) return;
+  $('search-suggest').hidden = true;
+  let p = m.el.parentElement;
+  while (p) {{
+    if (p.classList && p.classList.contains('tchildren') && p.hidden) {{
+      p.hidden = false;
+      const prev = p.previousElementSibling;
+      if (prev) {{ const c = prev.querySelector('.chev'); if (c) c.textContent = '▾'; }}
+    }}
+    p = p.parentElement;
+  }}
+  m.el.scrollIntoView({{ block: 'center', behavior: 'smooth' }});
+  setTimeout(function () {{ m.el.click(); }}, 60);
+  $('suite-search').value = m.name;
+}}
+function ssQuery(q) {{
+  ssSel = -1;
+  q = q.trim().toLowerCase();
+  if (!q) {{ $('search-suggest').hidden = true; return; }}
+  const idx = ssBuildIndex();
+  const starts = [], contains = [];
+  for (const m of idx) {{
+    const hay = (m.name + ' ' + m.key).toLowerCase();
+    if (m.name.toLowerCase().startsWith(q) || m.key.toLowerCase().startsWith(q)) starts.push(m);
+    else if (hay.includes(q)) contains.push(m);
+  }}
+  ssMatches = starts.concat(contains).slice(0, 8);
+  ssRender();
+}}
+document.addEventListener('DOMContentLoaded', function () {{
+  const input = $('suite-search');
+  if (!input) return;
+  input.addEventListener('input', function () {{ ssQuery(input.value); }});
+  input.addEventListener('keydown', function (e) {{
+    if (e.key === 'ArrowDown' && ssMatches.length) {{ e.preventDefault(); ssSel = Math.min(ssSel + 1, ssMatches.length - 1); ssRender(); }}
+    else if (e.key === 'ArrowUp' && ssMatches.length) {{ e.preventDefault(); ssSel = Math.max(ssSel - 1, 0); ssRender(); }}
+    else if (e.key === 'Enter' && ssMatches.length) {{ e.preventDefault(); ssGo(ssSel >= 0 ? ssSel : 0); }}
+    else if (e.key === 'Escape') {{ $('search-suggest').hidden = true; input.blur(); }}
+  }});
+  document.addEventListener('click', function (e) {{
+    if (!e.target.closest('.search-wrap')) $('search-suggest').hidden = true;
+  }});
+}});
 
 // ---- Job-Monitor (21): automatische Backups ----
 async function loadJobs() {{
@@ -3993,6 +4185,8 @@ def pc_programme_html():
             members = [p for p in members if p["key"] != "amethyst"]
         if group_key == "flatpak":
             members = members + [flatpak_program_entry(a) for a in installed_flatpaks()]
+        if group_key == "dnf":
+            members = members + [dnf_program_entry(a) for a in dnf_apps()]
         if not members:
             continue
         rows = ""
