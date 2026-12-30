@@ -13,6 +13,10 @@
 #   7) Flatpak-Daten aller Apps (ohne cache/) -> ~/Nextcloud Luzcile/flatpak-data/
 #   8) ~/Dokumente (ohne MailCraft Files, eigenes Ziel) -> ~/Nextcloud Luzcile/dokumente/
 #   9) ~/.config (ohne Cache, ohne --delete) -> ~/Nextcloud Luzcile/config/
+#  10) Persönliche Ordner: Schreibtisch, Downloads, Musik, Bilder, Videos
+#     -> ~/Nextcloud Luzcile/{desktop,downloads,musik,bilder,videos}/
+#     (Nextcloud Zam ist ein eigener Nextcloud-Client-Ordner — synchronisiert
+#     sich selbst; Persönlicher Ordner existiert nicht.)
 # Inkrementell via rsync; --delete nur mit Plausibilitaets-Guard.
 # Vor jedem Block: Dry-Run-Gegenpruefung — ohne Aenderungen wird uebersprungen.
 # Status landet in ~/.werkbank-sync-status.json (Dashboard-Quelle).
@@ -162,6 +166,31 @@ if [ -d "$HOME/AppImages" ] && [ -n "$(ls -A "$HOME/AppImages" 2>/dev/null)" ]; 
     sync_block "AppImages" --delete "$HOME/AppImages/" "$NC/appimages/"
 fi
 
+if [ -d "$HOME/Schreibtisch" ]; then
+    mkdir -p "$NC/desktop"
+    sync_block "Schreibtisch" --delete "$HOME/Schreibtisch/" "$NC/desktop/"
+fi
+
+if [ -d "$HOME/Downloads" ]; then
+    mkdir -p "$NC/downloads"
+    sync_block "Downloads" --delete "$HOME/Downloads/" "$NC/downloads/"
+fi
+
+if [ -d "$HOME/Musik" ]; then
+    mkdir -p "$NC/musik"
+    sync_block "Musik" --delete "$HOME/Musik/" "$NC/musik/"
+fi
+
+if [ -d "$HOME/Bilder" ]; then
+    mkdir -p "$NC/bilder"
+    sync_block "Bilder" --delete "$HOME/Bilder/" "$NC/bilder/"
+fi
+
+if [ -d "$HOME/Videos" ]; then
+    mkdir -p "$NC/videos"
+    sync_block "Videos" --delete "$HOME/Videos/" "$NC/videos/"
+fi
+
 if [ "$SKIPPED" -gt 0 ]; then
     log "Sync fertig ($SKIPPED Bloecke unveraendert uebersprungen)"
     notify "Nextcloud-Sync" "Sync fertig ($SKIPPED Bloecke unveraendert)"
@@ -169,4 +198,4 @@ else
     log "Sync fertig"
     notify "Nextcloud-Sync" "Sync erfolgreich abgeschlossen"
 fi
-write_status success "Amethyst + Prism + Mailcraft + Steam + Obsidian-Vault + Flatpak-Daten + Dokumente + Config + AppImages synchronisiert ($SKIPPED Bloecke unveraendert, Werkbank via Nextcloud-Client)"
+write_status success "Amethyst + Prism + Mailcraft + Steam + Obsidian-Vault + Flatpak-Daten + Dokumente + Config + AppImages + Schreibtisch + Downloads + Musik + Bilder + Videos synchronisiert ($SKIPPED Bloecke unveraendert, Werkbank + Nextcloud Zam via Nextcloud-Client)"

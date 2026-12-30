@@ -160,6 +160,41 @@ SYNC_TARGETS = [
      "beinhaltet": "Nutzerdaten aller Flatpaks (ohne Cache).",
      "src": os.path.join(NC, "flatpak-data"),
      "dst": os.path.join(HOME, ".var", "app"), "flags": ["SPECIAL"]},
+    {"key": "desktop", "name": "Schreibtisch",
+     "desc": "Dateien auf dem Schreibtisch",
+     "was": "Dein Schreibtisch-Ordner mit losen Dateien.",
+     "macht": "Stellt die Schreibtisch-Dateien wieder her — einzeln oder alle.",
+     "beinhaltet": "Alle Dateien auf dem Schreibtisch.",
+     "src": os.path.join(NC, "desktop"),
+     "dst": os.path.join(HOME, "Schreibtisch"), "flags": ["--delete"]},
+    {"key": "downloads", "name": "Downloads",
+     "desc": "Heruntergeladene Dateien",
+     "was": "Dein Download-Ordner für heruntergeladene Dateien.",
+     "macht": "Stellt heruntergeladene Dateien wieder her — einzeln oder alle.",
+     "beinhaltet": "Alle Dateien im Download-Ordner.",
+     "src": os.path.join(NC, "downloads"),
+     "dst": os.path.join(HOME, "Downloads"), "flags": ["--delete"]},
+    {"key": "musik", "name": "Musik",
+     "desc": "Musikdateien",
+     "was": "Deine Musikdateien.",
+     "macht": "Stellt deine Musik wieder her — einzeln oder alle.",
+     "beinhaltet": "Alle Musikdateien.",
+     "src": os.path.join(NC, "musik"),
+     "dst": os.path.join(HOME, "Musik"), "flags": ["--delete"]},
+    {"key": "bilder", "name": "Bilder",
+     "desc": "Bilder und Fotos",
+     "was": "Deine Bilder und Fotos.",
+     "macht": "Stellt deine Bilder wieder her — einzeln oder alle.",
+     "beinhaltet": "Alle Bilder und Fotos (inkl. Bildschirmfotos, Screenshots).",
+     "src": os.path.join(NC, "bilder"),
+     "dst": os.path.join(HOME, "Bilder"), "flags": ["--delete"]},
+    {"key": "videos", "name": "Videos",
+     "desc": "Videodateien",
+     "was": "Deine Videos (inkl. Bildschirmaufnahmen).",
+     "macht": "Stellt deine Videos wieder her — einzeln oder alle.",
+     "beinhaltet": "Alle Videodateien (inkl. Bildschirmaufnahmen).",
+     "src": os.path.join(NC, "videos"),
+     "dst": os.path.join(HOME, "Videos"), "flags": ["--delete"]},
 ]
 TARGET_BY_KEY = {t["key"]: t for t in SYNC_TARGETS}
 
@@ -176,6 +211,8 @@ SYNC_CATEGORIES = [
      "members": ["obsidian-vault"]},
     {"key": "dokumente", "icon": "📁", "title": "Dokumente & Einstellungen", "desc": "Dokumente & App-Configs",
      "members": ["dokumente", "config"]},
+    {"key": "persoenlich", "icon": "📂", "title": "Persönliche Ordner", "desc": "Schreibtisch, Downloads, Musik, Bilder, Videos",
+     "members": ["desktop", "downloads", "musik", "bilder", "videos"]},
 ]
 
 # Einzelprogramme: key, Anzeigename, Status-Prüfung (schnell), Restore-Funktion
@@ -3278,44 +3315,54 @@ def pc_tree_html():
     sys_zip = sys_zips[0]["name"] if sys_zips else None
     werkbank_link = os.readlink(os.path.join(HOME, "Werkbank")) if os.path.islink(os.path.join(HOME, "Werkbank")) else "—"
 
-    def daten_row(name, meta, btn="", was="", macht="", beinhaltet=""):
+    def daten_row(name, meta, btn="", was="", macht="", beinhaltet="", tree_key=None):
+        chev = (f'<button class="chev" onclick="toggleTree(\'sync\', \'{tree_key}\')">▸</button> '
+                if tree_key else "")
+        tree = (f'<div class="tree" id="tree-sync-{re.sub(r"[^a-zA-Z0-9]", "_", tree_key)}" hidden></div>'
+                if tree_key else "")
         return f"""<div class="row" style="padding-left:24px">
   <div class="row-main">
-    <span class="fname">📁 {html.escape(name)}</span>
+    <span class="fname">{chev}📁 {html.escape(name)}</span>
     <span class="fmeta">{html.escape(meta)}</span>
     {desc3_html(was, macht, beinhaltet)}
   </div>
   <div class="row-btns">{btn}</div>
-</div>"""
+</div>{tree}"""
 
     def sync_btn(key):
         return (f'<button class="btn small" onclick="startJob(\'/api/restore-sync\', '
                 f'{{target: \'{key}\', dry_run: dryRun()}})">💾 Daten wiederherstellen</button>')
 
-    daten = daten_row("Arbeitsfläche", "nicht gesichert",
+    daten = daten_row("Schreibtisch", "gesichert (Nextcloud-Sync)", sync_btn("desktop"),
                       was="Dein Schreibtisch-Ordner mit losen Dateien.",
-                      macht="Wird nicht gesichert — nur die Ordner unten sind gesichert.",
-                      beinhaltet="Lose Dateien auf dem Schreibtisch.") + \
+                      macht="Stellt die Schreibtisch-Dateien wieder her — einzeln oder alle.",
+                      beinhaltet="Alle Dateien auf dem Schreibtisch.",
+                      tree_key="desktop") + \
         daten_row("Dokumente", "gesichert (Nextcloud-Sync)", sync_btn("dokumente"),
                   was="Deine eigenen Dokumente aus dem Ordner Dokumente.",
                   macht="Stellt alle Dokumente wieder her.",
-                  beinhaltet="Alle Dateien im Ordner Dokumente (ohne MailCraft Files).") + \
-        daten_row("Downloads", "nicht gesichert",
+                  beinhaltet="Alle Dateien im Ordner Dokumente (ohne MailCraft Files).",
+                  tree_key="dokumente") + \
+        daten_row("Downloads", "gesichert (Nextcloud-Sync)", sync_btn("downloads"),
                   was="Dein Download-Ordner für heruntergeladene Dateien.",
-                  macht="Wird nicht gesichert — Downloads lädst du bei Bedarf neu.",
-                  beinhaltet="Heruntergeladene Dateien.") + \
-        daten_row("Musik", "nicht gesichert",
+                  macht="Stellt heruntergeladene Dateien wieder her — einzeln oder alle.",
+                  beinhaltet="Alle Dateien im Download-Ordner.",
+                  tree_key="downloads") + \
+        daten_row("Musik", "gesichert (Nextcloud-Sync)", sync_btn("musik"),
                   was="Deine Musikdateien.",
-                  macht="Wird nicht gesichert.",
-                  beinhaltet="Musikdateien.") + \
-        daten_row("Bilder", "nicht gesichert",
+                  macht="Stellt deine Musik wieder her — einzeln oder alle.",
+                  beinhaltet="Alle Musikdateien.",
+                  tree_key="musik") + \
+        daten_row("Bilder", "gesichert (Nextcloud-Sync)", sync_btn("bilder"),
                   was="Deine Bilder und Fotos.",
-                  macht="Wird nicht gesichert.",
-                  beinhaltet="Bilder und Fotos.") + \
-        daten_row("Videos", "nicht gesichert",
-                  was="Deine Videos.",
-                  macht="Wird nicht gesichert.",
-                  beinhaltet="Videodateien.") + \
+                  macht="Stellt deine Bilder wieder her — einzeln oder alle.",
+                  beinhaltet="Alle Bilder und Fotos (inkl. Bildschirmfotos, Screenshots).",
+                  tree_key="bilder") + \
+        daten_row("Videos", "gesichert (Nextcloud-Sync)", sync_btn("videos"),
+                  was="Deine Videos (inkl. Bildschirmaufnahmen).",
+                  macht="Stellt deine Videos wieder her — einzeln oder alle.",
+                  beinhaltet="Alle Videodateien (inkl. Bildschirmaufnahmen).",
+                  tree_key="videos") + \
         (daten_row("Anwendungen", "gesichert (System-Backup)",
                    f'<button class="btn small" onclick="startJob(\'/api/restore-zip-files\', {{file: \'{sys_zip}\', paths: [\'applications/\'], dry_run: dryRun()}})">💾 Daten wiederherstellen</button>',
                    was="Deine Startmenü-Einträge (Programme, die im Menü erscheinen).",
@@ -3325,10 +3372,6 @@ def pc_tree_html():
                                    was="Deine Startmenü-Einträge (Programme, die im Menü erscheinen).",
                                    macht="Stellt die Startmenü-Einträge wieder her.",
                                    beinhaltet="Desktop-Einträge in ~/.local/share/applications.")) + \
-        daten_row("Persönlicher Ordner", "nicht gesichert",
-                  was="Dein persönlicher Ordner im Home-Verzeichnis.",
-                  macht="Wird nicht gesichert.",
-                  beinhaltet="Persönliche Dateien.") + \
         daten_row("Werkbank", f"live über Nextcloud-Client · Symlink → {werkbank_link}",
                   was="Dein Arbeitsbereich mit allen Projekten, Mods und Skripten.",
                   macht="Wird live vom Nextcloud-Client synchronisiert — kein Backup nötig.",
@@ -3336,11 +3379,11 @@ def pc_tree_html():
         daten_row("Nextcloud Luzcile", "live synchronisiert (alle Sync-Ziele darunter)",
                   was="Dein Nextcloud-Speicher — die zweite, immer aktuelle Kopie aller Daten.",
                   macht="Wird stündlich synchronisiert; alle Sync-Ziele liegen darunter.",
-                  beinhaltet="Alle Sync-Ziele: Amethyst, Prism, Mailcraft, Steam, Obsidian, Dokumente, Config, AppImages, Flatpak-Daten.") + \
-        daten_row("Nextcloud Zam", "nicht gesichert",
-                  was="Ein weiterer Nextcloud-Ordner.",
-                  macht="Wird nicht gesichert.",
-                  beinhaltet="Inhalte des Nextcloud-Zam-Ordners.")
+                  beinhaltet="Alle Sync-Ziele: Amethyst, Prism, Mailcraft, Steam, Obsidian, Dokumente, Config, AppImages, Flatpak-Daten, Schreibtisch, Downloads, Musik, Bilder, Videos.") + \
+        daten_row("Nextcloud Zam", "live über Nextcloud-Client (zweite Nextcloud)",
+                  was="Ein weiterer Nextcloud-Ordner (eigenes Nextcloud-Konto).",
+                  macht="Wird vom Nextcloud-Client selbst synchronisiert — kein separates Backup nötig.",
+                  beinhaltet="Inhalte des Nextcloud-Zam-Ordners (Documents, Photos, Rezepte, …).")
     if os.path.isdir(MIRROR_DIR):
         daten += daten_row("Festplatte (2. Platte) → hermes-backup", "Zweitkopie der ZIPs",
                            was="Die zweite Platte mit einer Zweitkopie aller Backup-ZIPs.",
