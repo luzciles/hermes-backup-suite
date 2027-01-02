@@ -1089,8 +1089,13 @@ def save_timer(key, cfg):
         if os.path.isfile(repo_copy):
             with open(repo_copy, "w", encoding="utf-8") as f:
                 f.write(content)
-        subprocess.run(["systemctl", "--user", "daemon-reload"], timeout=30)
+        else:
+            job_note(f"Repo-Kopie fehlt: {repo_copy} — Timer-Änderung nur lokal")
+        r = subprocess.run(["systemctl", "--user", "daemon-reload"], timeout=30)
+        if r.returncode != 0:
+            return False, "daemon-reload fehlgeschlagen"
         subprocess.run(["systemctl", "--user", "restart", entry["timer"]], timeout=30)
+        # Restart-Rückgabe wird über ActiveState geprüft (unten).
         st = _sysctl_show(entry["timer"], ["ActiveState", "NextElapseUSecRealtime"])
         if st.get("ActiveState") != "active":
             # Unit ist geschrieben und der Timer neu gestartet (30) —
@@ -1368,11 +1373,11 @@ def restore_flatpak_app(app, dry_run=False):
     app_dir = os.path.join(NC_BACKUP, "flatpak-data", app)
     if not os.path.isdir(app_dir):
         job_note(f"  übersprungen: {app} (Backup fehlt)")
-        return True
+        return "skip"
     count = file_count(app_dir)
     if not count:
         job_note(f"  skip: {app} (Backup leer)")
-        return True
+        return "skip"
     try:
         installed = set(subprocess.run(
             ["flatpak", "list", "--app", "--columns=application"],
@@ -1385,11 +1390,11 @@ def restore_flatpak_app(app, dry_run=False):
         # Übersprung wird geloggt und in der Zusammenfassung
         # von restore_flatpak_data ausgewiesen — kein Fehler.
         job_note(f"  skip: {app} (Flatpak nicht installiert) — erst installieren")
-        return True
+        return "skip"
     local = os.path.join(HOME, ".var", "app", app)
     if os.path.isdir(local) and os.listdir(local):
         job_note(f"  WARNUNG: {app} — lokale Daten vorhanden, nicht überschrieben")
-        return True
+        return "skip"
     job_note(f"  restore: {app}")
     return run_cmd_stream(["rsync", "-a", "--progress", app_dir + "/", local + "/"],
                           dry_run) == 0
@@ -1398,15 +1403,23 @@ def restore_flatpak_app(app, dry_run=False):
 def restore_flatpak_data(dry_run=False):
     src = os.path.join(NC_BACKUP, "flatpak-data")
     if not os.path.isdir(src):
-        job_note("  übersprungen: Flatpak-Kopie fehlt")
-        return True
+        # Daten fehlen (nicht nur eine Vorbedingung): kein Erfolg melden.
+        job_note("  FEHLER: Flatpak-Kopie fehlt — nichts wiederhergestellt")
+        return False
     ok = True
     apps = sorted(d for d in os.listdir(src) if os.path.isdir(os.path.join(src, d)))
+    restored = skips = 0
     for app in apps:
-        if not restore_flatpak_app(app, dry_run):
+        r = restore_flatpak_app(app, dry_run)
+        if r is False:
             ok = False
+        elif r == "skip":
+            skips += 1
+        else:
+            restored += 1
     if apps:
-        job_note(f"  Flatpak-Daten: {len(apps)} Apps geprüft "
+        job_note(f"  Flatpak-Daten: {len(apps)} Apps geprüft, "
+                 f"{restored} wiederhergestellt, {skips} übersprungen "
                  f"(Übersprünge im Log — nicht installiert / lokale Daten vorhanden)")
     return ok
 
@@ -1420,7 +1433,11 @@ def restore_sync_subdirs(t, subdirs, dry_run=False):
     if t["flags"] == ["SPECIAL"]:
         ok = True
         for sub in subdirs:
-            if safe_rel(sub) and not restore_flatpak_app(sub, dry_run):
+            if not safe_rel(sub):
+                job_note(f"  übersprungen: ungültiger Pfad {sub!r}")
+                ok = False
+                continue
+            if restore_flatpak_app(sub, dry_run) is False:
                 ok = False
         return ok
     ok = True
@@ -1442,7 +1459,13 @@ def restore_sync_subdirs(t, subdirs, dry_run=False):
                     ok = False
             continue
         if not os.path.isdir(src):
-            job_note(f"  übersprungen: {sub} (Quelle fehlt)")
+            if os.path.lexists(src):
+                # Socket/FIFO o. ä. (z. B. laufender Amethyst-Socket):
+                # keine Datei/Ordner — Skip, kein Fehler.
+                job_note(f"  übersprungen: {sub} (Sonderdatei, kein Restore)")
+                continue
+            job_note(f"  FEHLER: Quelle fehlt ({sub}) — nichts wiederhergestellt")
+            ok = False
             continue
         job_note(f"  {sub}")
         if not dry_run:
@@ -1638,13 +1661,15 @@ def run_restore_all(dry_run=False):
             if not fn(items[0]["path"], dry_run):
                 ok = False
         else:
-            job_note(f"  {kind}: keine Version vorhanden — übersprungen")
+            job_note(f"  FEHLER: {kind}: keine Version vorhanden — nicht wiederhergestellt")
+            ok = False
     items = scan_zips("hermes")
     if items:
         if not restore_hermes_backup(items[0]["path"], dry_run):
             ok = False
     else:
-        job_note("  Hermes-Backup: keine Version vorhanden — übersprungen")
+        job_note("  FEHLER: Hermes-Backup: keine Version vorhanden — nicht wiederhergestellt")
+        ok = False
     job_note(f"=== Wiederherstellung {'abgeschlossen' if ok else 'mit Fehlern'} ===")
     notify("Backup Suite", f"Wiederherstellung {'abgeschlossen' if ok else 'mit Fehlern'}")
     return ok
@@ -2024,9 +2049,26 @@ def restore_program_data(key, dry_run=False):
     if key == "librewolf":
         return restore_sync_subdirs(TARGET_BY_KEY["config"], ["librewolf"], dry_run)
     if kind == "dnf":
+        # Viele DNF-Pakete haben keinen ~/.config/<paket>-Ordner —
+        # das ist ein Skip (keine Daten), kein Fehler.
+        if not os.path.isdir(os.path.join(TARGET_BY_KEY["config"]["src"], value)):
+            job_note(f"  skip: kein Config-Ordner für {value} — nichts zu tun")
+            return True
         return restore_sync_subdirs(TARGET_BY_KEY["config"], [value], dry_run)
     if key in ("corespread", "chatterbox", "esphome"):
-        job_note("  Projektordner liegt live in der Nextcloud (Werkbank) — kein separater Daten-Restore nötig.")
+        # Projektordner liegt live in der Nextcloud (Werkbank) — kein
+        # separater Daten-Restore nötig, aber nur Erfolg melden, wenn
+        # der Ordner tatsächlich da ist (sonst: Sync noch nicht fertig).
+        expected = {
+            "corespread": CORESPREAD_DIR,
+            "chatterbox": os.path.join(HOME, "Werkbank", "chatterbox-tts"),
+            "esphome": os.path.join(HOME, ".local", "share", "esphome-venv"),
+        }[key]
+        if not os.path.isdir(expected):
+            job_note(f"  FEHLER: {key}-Ordner fehlt ({expected}) — "
+                     f"Nextcloud-Sync noch nicht fertig?")
+            return False
+        job_note(f"  Projektordner liegt live in der Nextcloud (Werkbank) — kein separater Daten-Restore nötig.")
         return True
     job_note(f"  Unbekanntes Programm: {key}")
     return False
@@ -2080,18 +2122,26 @@ def install_appimage(key, dry_run=False):
         job_note(f"  DRY-RUN: würde herunterladen: {asset['browser_download_url']}")
         return True
     import urllib.request
+    # Erst nach .tmp herunterladen, dann atomar umbenennen — ein
+    # abgebrochener Download hinterlässt keine kaputte AppImage-Datei.
+    tmp = dst + ".tmp"
     try:
         req = urllib.request.Request(asset["browser_download_url"],
                                      headers={"User-Agent": "backup-suite"})
-        with urllib.request.urlopen(req, timeout=600) as r, open(dst, "wb") as f:
+        with urllib.request.urlopen(req, timeout=600) as r, open(tmp, "wb") as f:
             while True:
                 chunk = r.read(1 << 20)
                 if not chunk:
                     break
                 f.write(chunk)
     except Exception as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
         job_note(f"  FEHLER beim Download: {e}")
         return False
+    os.replace(tmp, dst)
     os.chmod(dst, 0o755)
     job_note(f"  Gespeichert: {dst}")
     return True

@@ -45,7 +45,13 @@ fail() { log "FEHLER: $1"; notify "Kicoding-Sync Fehler" "$1"; write_status erro
 # loeschen wuerde, 1 wenn alles bereits synchron ist.
 needs_sync() {
     local out
-    out=$(rsync -a --dry-run --info=stats1,stats2 "$@" 2>/dev/null) || return 0
+    # Dry-Run-Fehler NICHT als "Sync noetig" werten: Block
+    # sicherheitshalber ueberspringen, sonst laeuft danach der
+    # echte rsync mit --delete.
+    out=$(rsync -a --dry-run --info=stats1,stats2 "$@" 2>/dev/null) || {
+        log "Dry-Run fehlgeschlagen ($*) — sicherheitshalber uebersprungen"
+        return 1
+    }
     if echo "$out" | grep -q 'Number of regular files transferred: 0' \
         && echo "$out" | grep -q 'Total transferred file size: 0 bytes' \
         && ! echo "$out" | grep -Eq 'Number of deleted files: [1-9]'; then

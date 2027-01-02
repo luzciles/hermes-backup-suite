@@ -48,6 +48,12 @@ if ! mountpoint -q "$(dirname "$DST")"; then
     exit 0
 fi
 [ -d "$SRC" ] || { log "FEHLER: Quelle fehlt: $SRC"; write_status error "Quelle fehlt"; exit 1; }
+# --delete-Guard: ohne ein einziges hermes-*.zip darf die Zweitkopie
+# nicht geleert werden (z. B. Marker geloescht + Quelle leer).
+ls "$SRC"/hermes-*.zip >/dev/null 2>&1 || {
+    log "FEHLER: keine hermes-*.zip in Quelle — Spiegelung abgebrochen"
+    write_status error "Keine hermes-*.zip in Quelle"; exit 1
+}
 
 if [ -f "$MARKER" ] && [ -z "$(find "$SRC" -maxdepth 1 -type f -name 'hermes-*.zip' -newer "$MARKER" -print -quit 2>/dev/null)" ]; then
     log "Keine neuen Backups seit letzter Spiegelung — uebersprungen"

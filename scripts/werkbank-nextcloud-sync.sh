@@ -17,7 +17,8 @@
 #     -> ~/Nextcloud Luzcile/Backup suite/{desktop,downloads,musik,bilder,videos}/
 #     (Nextcloud Zam ist ein eigener Nextcloud-Client-Ordner — synchronisiert
 #     sich selbst; Persönlicher Ordner existiert nicht.)
-# Inkrementell via rsync; --delete nur mit Plausibilitaets-Guard.
+# Inkrementell via rsync; --delete nur mit Quell-Guard (sync_block:
+# fehlende/leere Quelle bricht den Block ab, bevor rsync laeuft).
 # Vor jedem Block: Dry-Run-Gegenpruefung — ohne Aenderungen wird uebersprungen.
 # Status landet in ~/.werkbank-sync-status.json (Dashboard-Quelle).
 set -euo pipefail
@@ -78,7 +79,13 @@ fail() { log "FEHLER: $1"; notify "Nextcloud-Sync Fehler" "$1"; write_status err
 # und "Total transferred file size" — stats1 allein nicht.)
 needs_sync() {
     local out
-    out=$(rsync -a --dry-run --info=stats1,stats2 "$@" 2>/dev/null) || return 0
+    # Dry-Run-Fehler (z. B. Quelle fehlt) NICHT als "Sync noetig"
+    # werten: Block sicherheitshalber ueberspringen, sonst laeuft
+    # danach der echte rsync mit --delete.
+    out=$(rsync -a --dry-run --info=stats1,stats2 "$@" 2>/dev/null) || {
+        log "Dry-Run fehlgeschlagen ($*) — Block sicherheitshalber uebersprungen"
+        return 1
+    }
     if echo "$out" | grep -q 'Number of regular files transferred: 0' \
         && echo "$out" | grep -q 'Total transferred file size: 0 bytes' \
         && ! echo "$out" | grep -Eq 'Number of deleted files: [1-9]'; then
@@ -110,6 +117,14 @@ sync_block() {
             if [ -n "$hour" ] && [ "$(date +%H)" != "$(printf '%02d' "$hour")" ]; then
                 log "$name: Backup-Zeit ${hour} Uhr (jetzt $(date +%H) Uhr) — uebersprungen"; return 0
             fi
+        fi
+    fi
+    # --delete-Guard: fehlende/leere Quelle darf das Ziel nicht
+    # loeschen. Quelle = vorletztes rsync-Argument (nach dem Shift).
+    if [[ " $* " == *" --delete "* ]]; then
+        local src="${@: -2:1}"
+        if [ ! -d "$src" ] || [ -z "$(ls -A "$src" 2>/dev/null)" ]; then
+            fail "$name: Quelle fehlt oder leer ($src) — --delete abgebrochen"
         fi
     fi
     if needs_sync "$@"; then
